@@ -175,7 +175,7 @@ const INSERTS = [
   { id: 'x4', x: 216, y: 556, r: 10, hue: 'orange', text: '4X', big: 11 }, { id: 'x5', x: 248, y: 548, r: 10, hue: 'red', text: '5X', big: 11 },
   { id: 'again', x: 200, y: 626, r: 16, hue: 'yellow', text: 'SHOOT', text2: 'AGAIN', big: 8 },
   { id: 'rampL', x: 38, y: 514, r: 13, hue: 'green', arrow: -0.18 }, { id: 'rampR', x: 325, y: 514, r: 13, hue: 'green', arrow: 0.18 },
-  { id: 'swan', x: 88, y: 246, r: 11, hue: 'white', arrow: -0.95 }, { id: 'tower', x: 293, y: 275, r: 11, hue: 'orange', arrow: 0.5 }
+  { id: 'swan', x: 112, y: 274, r: 11, hue: 'white', arrow: -0.95 }, { id: 'tower', x: 267, y: 276, r: 11, hue: 'orange', arrow: 0.5 }
 ];
 function insertPath(g, q, k) {
   const r = q.r + k; g.beginPath();
@@ -214,13 +214,37 @@ function wood(g, x, y, w, h, tone, rnd) {
   }
   g.restore();
 }
-function rampPoints(rp) {
-  const pts = [], n = 44;
-  for (let i = 0; i <= n; i++) {
-    const t = i / n, u = 1 - t, dx = 2 * u * (rp.p1.x - rp.ex) + 2 * t * (rp.p2.x - rp.p1.x), dy = 2 * u * (rp.p1.y - rp.ey) + 2 * t * (rp.p2.y - rp.p1.y), l = Math.hypot(dx, dy) || 1;
-    pts.push({ x: u * u * rp.ex + 2 * u * t * rp.p1.x + t * t * rp.p2.x, y: u * u * rp.ey + 2 * u * t * rp.p1.y + t * t * rp.p2.y - 12 * t, nx: -dy / l, ny: dx / l });
+// ----- Wire ramps: two wires carry the ball, two higher ones cage it, U-shaped hoops hold them together -----
+// Metals: [reflected floor, body, bright, glint]. Polished wire flips between them as it turns through the light.
+const METAL = { chrome: ['#3C4658', '#8F9BAA', '#DCE5EB', '#FFFFFF'], brass: ['#5A3512', '#B57A2C', '#EFC56C', '#FFF6D2'] };
+function hex(a, b, t) { return mix(a, b, Math.max(0, Math.min(1, t))); }
+function wire(g, P, i0, i1, d, w, metal) {
+  const c = METAL[metal], at = (i, k) => [P[i].x + P[i].nx * d + (k || 0), P[i].y + P[i].ny * d + (k || 0)];
+  g.lineCap = 'butt'; g.lineJoin = 'round'; g.beginPath(); for (let i = i0; i <= i1; i++) g.lineTo(...at(i)); g.strokeStyle = INK.key; g.lineWidth = w + 1.5; g.stroke();
+  for (let i = i0; i < i1; i += 2) {
+    const e = Math.min(i1, i + 2), q = P[i], f = Math.abs(q.nx * 0.55 + q.ny * 0.83), s = 0.5 + 0.5 * Math.sin(i * 0.21 + d), t = f * 0.75 + s * 0.35;   // facing the room lights, plus what the metal reflects
+    const seg = (col, lw, o) => { g.beginPath(); for (let k = i; k <= Math.min(i1, e + 1); k++) g.lineTo(...at(k, o)); g.strokeStyle = col; g.lineWidth = lw; g.stroke(); };
+    seg(t < 0.5 ? hex(c[0], c[1], t * 2) : hex(c[1], c[2], t * 2 - 1), w); if (t > 0.35) seg(hex(c[2], c[3], t), w * 0.36, -w * 0.18);
   }
-  return pts;
+}
+const BED = 4.2, CAGE = 9.6;
+function rail(g, P, i0, i1, metal) {
+  const c = METAL[metal];
+  for (let i = Math.ceil(i0 / 7) * 7; i <= i1; i += 7) {       // hoops, slung under the wires
+    const q = P[i], tx = q.ny, ty = -q.nx, U = []; for (let k = -6; k <= 6; k++) { const s = k / 6, sag = 3.2 * (1 - s * s); U.push([q.x + q.nx * CAGE * s - tx * sag, q.y + q.ny * CAGE * s - ty * sag]); }
+    line(g, U, INK.key, 3.6); line(g, U, c[0], 2.3); line(g, U.slice(2, 8), c[2], 0.9);
+  }
+  [BED, -BED].forEach((d) => wire(g, P, i0, i1, d, 1.9, metal)); railGuards(g, P, i0, i1, metal);
+}
+function railGuards(g, P, i0, i1, metal) {
+  [CAGE, -CAGE].forEach((d) => { wire(g, P, i0, i1, d, 2.7, metal); for (let i = Math.ceil(i0 / 7) * 7; i <= i1; i += 7) disc(g, P[i].x + P[i].nx * d, P[i].y + P[i].ny * d, 1.9, METAL[metal][2], 0.7); });   // weld beads
+}
+// Lamps sit on the outside of every third hoop
+function railLamps(rp) { const P = rp.path, out = []; for (let i = 28; i < P.length - 8; i += 14) { const q = P[i], s = q.nx * (200 - q.x) + q.ny * (300 - q.y) > 0 ? -1 : 1; out.push({ x: q.x + q.nx * s * 14.5, y: q.y + q.ny * s * 14.5, a: Math.atan2(q.ny * s, q.nx * s), i }); } return out.filter((q) => q.x > 15 && q.x < 352); }
+function railLamp(g, q, metal, v) {
+  const c = metal === 'brass' ? CUTS[1] : CUTS[0], X = (u, w) => [q.x + Math.cos(q.a) * u - Math.sin(q.a) * w, q.y + Math.sin(q.a) * u + Math.cos(q.a) * w], b = hex(c[2], c[0], v), t = hex(c[1], c[3], v);
+  line(g, [X(-5, 0), X(-1, 0)], INK.key, 4.6); line(g, [X(-5, 0), X(-1, 0)], METAL[metal][1], 3);
+  poly(g, [X(-2.5, 0), X(0, -3.6), X(6.5, 0), X(0, 3.6)], b, 1.3); poly(g, [X(-2.5, 0), X(0, -3.6), X(6.5, 0)], t); line(g, [X(-1, -1.4), X(2.5, -1.2)], '#fff', 0.7);
 }
 const side = (pts, d, ox, oy) => pts.map((p) => [p.x + p.nx * d + (ox || 0), p.y + p.ny * d + (oy || 0)]);
 
@@ -258,7 +282,7 @@ function base(g, T) {
     const left = o.x < 200, w = o.name.length * 4.6 + 12, x = left ? o.x + 17 : o.x - 17 - w;
     poly(g, [[x, o.y - 8], [x + w, o.y - 8], [x + w, o.y + 5], [x, o.y + 5]], INK.cream, 1.4); label(g, o.name, x + w / 2, o.y + 2.2, 10, INK.key);
   });
-  [['BLACK SWAN', 45, 249], ['FOXFIRE', 339, 253]].forEach((c) => { const w = c[0].length * 4.3 + 9; poly(g, [[c[1] - w / 2, c[2] - 7], [c[1] + w / 2, c[2] - 7], [c[1] + w / 2, c[2] + 5], [c[1] - w / 2, c[2] + 5]], INK.cream, 1.3); label(g, c[0], c[1], c[2] + 2.4, 9.4, INK.key); });
+  [['BLACK SWAN', 47, 186], ['FOXFIRE', 334, 133]].forEach((c) => { const w = c[0].length * 4.3 + 9; poly(g, [[c[1] - w / 2, c[2] - 7], [c[1] + w / 2, c[2] - 7], [c[1] + w / 2, c[2] + 5], [c[1] - w / 2, c[2] + 5]], INK.cream, 1.3); label(g, c[0], c[1], c[2] + 2.4, 9.4, INK.key); });
   INSERTS.forEach((q) => insert(g, q, 0));
   // warm general illumination from bulbs hidden under the plastics
   g.globalCompositeOperation = 'soft-light';
@@ -281,6 +305,10 @@ function base(g, T) {
   [arch.concat([[392, 706]]), [[8, 200], [8, 570]], [[362, 250], [362, 706], [392, 706]]].forEach((p) => {
     line(g, p, 'rgba(0,0,0,.42)', 8, 4, 7); line(g, p, INK.key, 7.5); line(g, p, '#77756F', 5.4); line(g, p, '#C9C5BB', 3.4, -0.4, -0.5); line(g, p, '#FFFDF5', 1.1, -0.9, -1);
   });
+  // brass collars clamp the guides to the cabinet
+  const collar = (x, y, a) => { const c = Math.cos(a) * 5, d = Math.sin(a) * 5; line(g, [[x - c + 2, y - d + 3], [x + c + 2, y + d + 3]], 'rgba(0,0,0,.4)', 9.5); g.lineCap = 'butt'; [[INK.key, 11, 1], [METAL.brass[1], 9, 0.86], [METAL.brass[2], 4.6, 0.86], [METAL.brass[3], 1.3, 0.86]].forEach((q, i) => { g.beginPath(); const o = i > 1 ? -(i - 1) * 1.1 : 0; g.moveTo(x - c * q[2] + o * Math.abs(Math.sin(a)), y - d * q[2] + o * Math.abs(Math.cos(a))); g.lineTo(x + c * q[2] + o * Math.abs(Math.sin(a)), y + d * q[2] + o * Math.abs(Math.cos(a))); g.strokeStyle = q[0]; g.lineWidth = q[1]; g.stroke(); }); };
+  [250, 330, 410, 490].forEach((y) => { collar(8, y, Math.PI / 2); if (y > 250) collar(362, y, Math.PI / 2); }); [590, 660].forEach((y) => collar(362, y, Math.PI / 2));
+  [6, 14, 22, 30, 38, 46, 54].forEach((i) => { const a = Math.PI + Math.PI * i / 60; collar(A.cx + A.r * Math.cos(a), A.cy + A.r * Math.sin(a), a + Math.PI / 2); });
   for (let i = 5; i < 60; i += 10) { const a = Math.PI + Math.PI * i / 60; screw(g, A.cx + (A.r + 8) * Math.cos(a), A.cy + (A.r + 8) * Math.sin(a), 3, i); }
 
   // --- slingshot plastics: printed, edge-lit, screwed down ---
@@ -309,21 +337,28 @@ function base(g, T) {
     g.restore();
   });
   // ramp shadows on the playfield
-  T.ramps.forEach((rp) => { const p = rampPoints(rp).slice(0, 44); line(g, side(p, 7, 9, 17), 'rgba(0,0,0,.32)', 2.6); line(g, side(p, -7, 9, 17), 'rgba(0,0,0,.32)', 2.6); });
+  T.ramps.forEach((rp) => {
+    const P = rp.path; [CAGE, BED, -BED, -CAGE].forEach((d) => line(g, P.map((p) => [p.x + p.nx * d + 4 + p.z * 0.45, p.y + p.ny * d + 5 + p.z * 0.75]), 'rgba(4,6,24,.26)', 2.2));
+    posts(rp).forEach((q) => { disc(g, q.fx + 2, q.fy + 3, 5.5, 'rgba(0,0,0,.45)'); disc(g, q.fx, q.fy, 5, steel(g, q.fx - 5, q.fy - 5, q.fx + 5, q.fy + 5), 1); });
+  });
 }
+
+// Turned posts that hold the wire up off the playfield
+function posts(rp) { const P = rp.path, n = P.length - 1; return [0.27, 0.66, 0.9].map((t) => { const q = P[Math.round(n * t)]; return { x: q.x, y: q.y + 3, fx: q.x + 1, fy: q.y + 5 + q.z * 0.8 }; }); }
 
 // Hardware that hangs above the ball: ramp mouths, steel wireforms, glass glare.
 function over(g, T) {
-  T.ramps.forEach((rp, idx) => {
-    const p = rampPoints(rp), cut = 5, m = p.slice(0, cut + 1), L = side(m, 13), R = side(m, -13), hue = idx ? INK.red : INK.teal;
-    // clear plastic entry ramp with a printed arrow and a steel flap
-    g.globalAlpha = 0.5; poly(g, L.concat(R.slice().reverse()), hue); g.globalAlpha = 1;
-    { const a = p[1], b = p[4]; poly(g, [[a.x + a.nx * 7, a.y + a.ny * 7], [b.x, b.y], [a.x - a.nx * 7, a.y - a.ny * 7]], INK.cream, 1.2); }
-    [L, R].forEach((e) => { line(g, e, INK.key, 4.4); line(g, e, '#CFE3DD', 2.6); line(g, e, '#fff', 0.9, -0.6, -0.6); });
-    const f = p[0]; poly(g, [[f.x - 13, f.y - 3], [f.x + 13, f.y - 3], [f.x + 15, f.y + 11], [f.x - 15, f.y + 11]], steel(g, f.x - 15, f.y, f.x + 15, f.y + 11), 1.2); screw(g, f.x - 9, f.y + 1.5, 2, 0.4); screw(g, f.x + 9, f.y + 1.5, 2, 1.4);
-    // wireform: two rails on welded hoops
-    const w = p.slice(cut); for (let i = 0; i < w.length; i += 4) { const q = w[i], a = [q.x + q.nx * 8.5, q.y + q.ny * 8.5], b = [q.x - q.nx * 8.5, q.y - q.ny * 8.5]; line(g, [a, b], INK.key, 3.4, 0, 2); line(g, [a, b], '#9C9A95', 1.8, 0, 2); }
-    [8.5, -8.5].forEach((d) => { const e = side(w, d); line(g, e, INK.key, 4.6); line(g, e, '#8D8B87', 3); line(g, e, '#F6F3EA', 1.3, -0.5, -0.6); });
+  T.ramps.slice().reverse().forEach((rp) => {
+    const P = rp.path, m = P.slice(0, 15), L = side(m, 13), Rr = side(m, -13), M = METAL[rp.metal], brass = rp.metal === 'brass', cut = brass ? CUTS[1] : CUTS[0];
+    posts(rp).forEach((q) => { line(g, [[q.fx, q.fy], [q.x, q.y]], INK.key, 5); line(g, [[q.fx, q.fy], [q.x, q.y]], M[1], 3.2); line(g, [[q.fx, q.fy], [q.x, q.y]], M[3], 0.9, -0.8); });
+    // way in: a stained-glass chute in a metal frame, with a riveted flap the ball rolls up
+    g.globalAlpha = 0.72; for (let i = 0; i < 14; i++) { const l = side([P[i], P[i + 1]], 12), r = side([P[i], P[i + 1]], -12), c = [P[i], P[i + 1]].map((p) => [p.x, p.y]); poly(g, [l[0], l[1], c[1], c[0]], cut[i % 4 < 2 ? 1 : 2]); poly(g, [r[0], r[1], c[1], c[0]], cut[i % 4 < 2 ? 2 : 1]); } g.globalAlpha = 1;
+    [2, 6, 10].forEach((i, k) => { const p = P[i], q = P[i + 3], v = [[p.x - 8, p.y], [q.x, q.y - 1], [p.x + 8, p.y], [p.x + 8, p.y - 4], [q.x, q.y - 5], [p.x - 8, p.y - 4]]; poly(g, v, k === 2 ? INK.yellow : INK.cream, 0.9); });
+    [L, Rr].forEach((e) => { line(g, e, INK.key, 4.8); line(g, e, M[1], 3.2); line(g, e, M[3], 1, -0.7, -0.6); });
+    rail(g, P, 14, P.length - 1, rp.metal);
+    { const p = P[14], w = 13.5; line(g, [[p.x - w, p.y], [p.x + w, p.y]], INK.key, 6.4); line(g, [[p.x - w, p.y], [p.x + w, p.y]], M[1], 4.6); line(g, [[p.x - w, p.y - 1], [p.x + w, p.y - 1]], M[3], 1); screw(g, p.x - 10, p.y, 1.8, 0.4); screw(g, p.x + 10, p.y, 1.8, 1.3); }
+    const f = P[0]; poly(g, [[f.x - 13, f.y - 3], [f.x + 13, f.y - 3], [f.x + 15, f.y + 11], [f.x - 15, f.y + 11]], steel(g, f.x - 15, f.y, f.x + 15, f.y + 11), 1.2); screw(g, f.x - 9, f.y + 1.5, 2, 0.4); screw(g, f.x + 9, f.y + 1.5, 2, 1.4);
+    const z = P[P.length - 1]; line(g, [[z.x - CAGE, z.y], [z.x + CAGE, z.y]], INK.key, 4.6); line(g, [[z.x - CAGE, z.y], [z.x + CAGE, z.y]], M[2], 2.8);   // end ring
   });
   // playfield glass: two hard-edged streaks of room light
   g.fillStyle = 'rgba(255,250,235,.035)'; poly(g, [[0, 330], [0, 210], [260, 0], [330, 0]], g.fillStyle); poly(g, [[0, 372], [0, 350], [370, 0], [390, 0]], g.fillStyle);
@@ -395,5 +430,5 @@ function makeDmd(canvas) {
   return api;
 }
 
-return { INK, INSERTS, LABEL, base, over, insert, backglass, backglassTitle, makeDmd, poly, disc, line, steel, screw, label, HUES };
+return { INK, INSERTS, LABEL, base, over, insert, backglass, backglassTitle, makeDmd, poly, disc, line, steel, screw, label, HUES, rail, railGuards, railLamps, railLamp };
 })();

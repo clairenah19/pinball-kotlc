@@ -146,9 +146,29 @@ const scoops = {
   swan:  { id: 'swan',  x: 50,  y: 214, r: 17, evx: 240, evy: 150 },
   tower: { id: 'tower', x: 322, y: 214, r: 17, evx: -240, evy: 150 }
 };
+/* Wire ramps. Each is a run of [x, y, height] points: up the side, once round a spiral, over the wing, then a hook that
+   drops the ball back on the table. The artwork and the ball both follow the same points. */
+function railPath(up, loop, over) {
+  const c = up.slice(), n = 16, turn = TAU * 1.13 * loop.dir, a0 = loop.dir > 0 ? Math.PI : 0;
+  for (let i = 0; i <= n; i++) { const t = i / n, a = a0 + turn * t; c.push([loop.x + Math.cos(a) * loop.r, loop.y - 9 * t + Math.sin(a) * loop.r, 12 + 12 * t]); }
+  c.push(...over);
+  const raw = [];                                       // smooth curve through the points...
+  for (let i = 0; i < c.length - 1; i++) {
+    const p = [c[Math.max(0, i - 1)], c[i], c[i + 1], c[Math.min(c.length - 1, i + 2)]];
+    for (let k = 0; k < 12; k++) { const t = k / 12; raw.push([0, 1, 2].map((d) => 0.5 * (2 * p[1][d] + (p[2][d] - p[0][d]) * t + (2 * p[0][d] - 5 * p[1][d] + 4 * p[2][d] - p[3][d]) * t * t + (3 * p[1][d] - p[0][d] - 3 * p[2][d] + p[3][d]) * t * t * t))); }
+  }
+  raw.push(c[c.length - 1]);
+  const at = [0]; for (let i = 1; i < raw.length; i++) at.push(at[i - 1] + Math.hypot(raw[i][0] - raw[i - 1][0], raw[i][1] - raw[i - 1][1]));
+  const len = at[at.length - 1], N = Math.round(len / 3), out = []; let j = 0;   // ...then resampled every 3px
+  for (let i = 0; i <= N; i++) { const s = len * i / N; while (j < at.length - 2 && at[j + 1] < s) j++; const t = (s - at[j]) / (at[j + 1] - at[j] || 1), q = raw[j], r = raw[j + 1]; out.push({ x: lerp(q[0], r[0], t), y: lerp(q[1], r[1], t), z: lerp(q[2], r[2], t) }); }
+  out.forEach((p, i) => { const u = out[Math.max(0, i - 1)], v = out[Math.min(N, i + 1)], l = Math.hypot(v.x - u.x, v.y - u.y) || 1; p.nx = -(v.y - u.y) / l; p.ny = (v.x - u.x) / l; });
+  return out;
+}
 const ramps = {
-  rampL: { id: 'rampL', ex: 30,  ey: 470, r: 15, p1: { x: 40, y: 130 },  p2: { x: 300, y: 150 }, vx: -90, vy: 230, dur: 0.9 },
-  rampR: { id: 'rampR', ex: 332, ey: 470, r: 15, p1: { x: 360, y: 130 }, p2: { x: 100, y: 150 }, vx: 90,  vy: 230, dur: 0.9 }
+  rampL: { id: 'rampL', ex: 30,  ey: 470, r: 15, vx: -90, vy: 230, dur: 1.2, metal: 'chrome',
+    path: railPath([[30, 470, 0], [29, 430, 3], [29, 385, 7], [33, 330, 10]], { x: 61, y: 284, r: 25, dir: 1 }, [[86, 226, 26], [104, 196, 27], [136, 168, 28], [200, 137, 28], [250, 122, 24], [284, 122, 17], [301, 135, 9], [301, 150, 4]]) },
+  rampR: { id: 'rampR', ex: 332, ey: 470, r: 15, vx: 90,  vy: 230, dur: 1.2, metal: 'brass',
+    path: railPath([[332, 470, 0], [338, 430, 3], [346, 385, 7], [345, 330, 10]], { x: 318, y: 284, r: 25, dir: -1 }, [[293, 226, 24], [284, 198, 22], [256, 170, 18], [200, 137, 15], [150, 122, 13], [116, 122, 10], [99, 135, 7], [99, 150, 4]]) }
 };
 const SHOTS = {                                       // where each hurry-up shot lives (for lights)
   rampL: { x: 30, y: 470 }, rampR: { x: 332, y: 470 }, swan: { x: 50, y: 214 }, tower: { x: 322, y: 214 }
@@ -279,7 +299,7 @@ function addScore(base, x, y, noMult, color) {
 function setMult(m) { G.mult = clamp(m, 1, CONFIG.maxMult); }
 
 /* ----- ball lifecycle ----- */
-function newBallObj(st) { return { x: CONFIG.launch.x, y: CONFIG.launch.y, vx: 0, vy: 0, st: st || 'held', t: CONFIG.launch.delay, trail: [], idle: 0, still: 0, cool: 0, slings: 0, ax: 0, ay: 0, stuck: 0, lastRamp: 0, rt: 0 }; }
+function newBallObj(st) { return { x: CONFIG.launch.x, y: CONFIG.launch.y, vx: 0, vy: 0, st: st || 'held', t: CONFIG.launch.delay, trail: [], idle: 0, cool: 0, slings: 0, ax: 0, ay: 0, stuck: 0, lastRamp: 0, rt: 0 }; }
 function serve(paid) {
   const b = newBallObj('held'); G.balls.push(b);
   if (paid) G.saveT = CONFIG.ballSave;
@@ -287,7 +307,7 @@ function serve(paid) {
 }
 function launchBall(b) {
   b.st = 'play'; b.x = CONFIG.launch.x; b.y = CONFIG.launch.y;
-  b.vx = rand(-CONFIG.launch.jitter, CONFIG.launch.jitter) - 8; b.vy = -rand(CONFIG.launch.speedMin, CONFIG.launch.speedMax); b.idle = 0; b.still = 0; b.cool = 0.3;
+  b.vx = rand(-CONFIG.launch.jitter, CONFIG.launch.jitter) - 8; b.vy = -rand(CONFIG.launch.speedMin, CONFIG.launch.speedMax); b.idle = 0; b.cool = 0.3;
   SFX.launch(); vibrate(12);
 }
 
@@ -513,18 +533,20 @@ function updateFlippers(dt) {
 function flipperTip(f) { return [f.x + f.s * Math.cos(f.a) * f.len, f.y + Math.sin(f.a) * f.len]; }
 
 function onRamp(b, rp) {
-  b.st = 'ramp'; b.rp = rp; b.rt = 0; b.lastRamp = rp.id; shotHit(rp.id, b); SFX.hum(); vibrate(15);
+  b.st = 'ramp'; b.rp = rp; b.rt = 0; b.rox = b.x - rp.ex; b.roy = b.y - rp.ey; b.lastRamp = rp.id; shotHit(rp.id, b); SFX.hum(); vibrate(15);
   burst(rp.ex, rp.ey, PAL.teal, 12, 220);
 }
-function bez(rp, t) {
-  const u = 1 - t, p0x = rp.ex, p0y = rp.ey;
-  return [u * u * p0x + 2 * u * t * rp.p1.x + t * t * rp.p2.x, u * u * p0y + 2 * u * t * rp.p1.y + t * t * rp.p2.y];
+function onRail(rp, t) {                              // point on the wire ramp, t = 0 to 1 by distance
+  const f = clamp(t, 0, 1) * (rp.path.length - 1), i = Math.min(rp.path.length - 2, Math.floor(f)), a = rp.path[i], b = rp.path[i + 1], k = f - i;
+  return { x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k), z: lerp(a.z, b.z, k), i };
 }
 
 function stepBall(b, dt) {
   if (b.st === 'held') { b.t -= dt; b.x = CONFIG.launch.x; b.y = CONFIG.launch.y; if (b.t <= 0) launchBall(b); return; }
   if (b.st === 'ramp') {
-    b.rt += dt / b.rp.dur; const t = Math.min(1, b.rt), e = t * t * (3 - 2 * t), p = bez(b.rp, e); b.x = p[0]; b.y = p[1]; b.lift = 12 * e;   // the ramp deck rises 12px
+    b.rt += dt / b.rp.dur; const t = Math.min(1, b.rt), p = onRail(b.rp, t + 0.11 * Math.sin(TAU * t) * (1 - t));   // quick up the side, slowing over the top
+    const k = Math.max(0, 1 - b.rt / 0.08);   // ease from where it was caught onto the wires
+    b.lift = p.z; b.ri = p.i; b.x = p.x + b.rox * k; b.y = p.y + p.z + b.roy * k;
     if (b.rt >= 1) { b.lift = 0; b.st = 'play'; b.vx = b.rp.vx; b.vy = b.rp.vy; b.cool = 0.4; SFX.eject(); }
     return;
   }
@@ -594,12 +616,11 @@ function stepBall(b, dt) {
     if (Math.hypot(b.vx, b.vy) < 70) { b.idle += dt; if (b.idle > CONFIG.launch.settleTime) { b.st = 'held'; b.t = 0.35; b.x = CONFIG.launch.x; b.y = CONFIG.launch.y; b.vx = b.vy = 0; b.idle = 0; } } else b.idle = 0;
   } else b.idle = 0;
   // anti-stall: a ball that stops mid table (not on a flipper) gets a nudge
-  // a ball resting near the flippers while neither is held rolls to the centre drain
-  if (sp < 15 && b.y >= 600 && b.x < 362 && !flippers[0].press && !flippers[1].press) { b.still += dt; if (b.still > 0.8) { b.vx += (b.x < 200 ? 1 : -1) * 120; b.vy += 60; b.still = 0; } }
-  else b.still = 0;
-  // higher up, go by position rather than speed, so a ball jittering in a tight spot is freed too
-  if (b.y >= 600 || b.x > 362 || Math.hypot(b.x - b.ax, b.y - b.ay) > 6) { b.ax = b.x; b.ay = b.y; b.stuck = 0; }
-  else { b.stuck += dt; if (b.stuck > 0.6) { b.vx = (b.x < 200 ? 1 : -1) * rand(60, 200); b.vy = -260; b.stuck = 0; } }
+  // go by position rather than speed, so a ball jittering in a tight spot is freed too. By the flippers, holding one up
+  // pauses the count (that is a cradle) but tapping does not restart it.
+  if (b.x > 362 || Math.hypot(b.x - b.ax, b.y - b.ay) > 6) { b.ax = b.x; b.ay = b.y; b.stuck = 0; }
+  else if (b.y < 600) { b.stuck += dt; if (b.stuck > 0.6) { b.vx = (b.x < 200 ? 1 : -1) * rand(60, 200); b.vy = -260; b.stuck = 0; } }
+  else if (!flippers[0].press && !flippers[1].press) { b.stuck += dt; if (b.stuck > 0.5) { b.vx = (b.x < 200 ? 1 : -1) * rand(110, 170); b.vy = -60; b.stuck = 0; } }
 }
 
 function ballVsBall() {
@@ -800,6 +821,26 @@ function drawBall(b) {
   ctx.globalAlpha = 1; ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.beginPath(); ctx.ellipse(b.x + 4 + lift * 0.7, b.y + 6 + lift, r * 1.05, r * 0.9, 0, 0, TAU); ctx.fill();
   ART.disc(ctx, b.x, b.y - lift, r + 0.6, INK.key); ctx.drawImage(ballSprite, b.x - r, b.y - lift - r, r * 2, r * 2);
 }
+// The ball rides inside the wires: put the guard wires, and any track that passes above, back over it.
+function caged(b) {
+  const own = b.rp.path, i = b.ri || 0, y = b.y - b.lift; ctx.save(); ctx.beginPath(); ctx.arc(b.x, y, BR * 1.12 + 1.5, 0, TAU); ctx.clip();
+  ART.railGuards(ctx, own, Math.max(0, i - 6), Math.min(own.length - 1, i + 7), b.rp.metal);
+  [ramps.rampR, ramps.rampL].forEach((rp) => {
+    const P = rp.path; if (rp.path !== own && rp.id === 'rampR') return; let s = -1;
+    for (let k = rp.path === own ? i + 20 : 0; k <= P.length; k++) { const near = k < P.length && Math.hypot(P[k].x - b.x, P[k].y - y) < 24; if (near && s < 0) s = k; if (!near && s >= 0) { ART.rail(ctx, P, s, k - 1, rp.metal); s = -1; } }
+  });
+  ctx.restore();
+}
+// Cut-glass lamps clipped along each ramp: a slow chase up the wire, and a flare as the ball goes by
+function drawRailLamps(dt) {
+  [ramps.rampR, ramps.rampL].forEach((rp) => {
+    const L = rp.lamps || (rp.lamps = ART.railLamps(rp).map((q) => Object.assign({ v: 0 }, q))), n = L.length, hot = G.nev && G.nev.lit.indexOf(rp.id) >= 0, ball = G.balls.filter((b) => b.st === 'ramp' && b.rp === rp);
+    L.forEach((q, i) => {
+      const ph = ((G.time * (hot || G.multiball ? 1.6 : 0.45) - i / n) % 1 + 1) % 1, want = R.reduced ? 0.4 : ph < 0.16 ? (hot || G.multiball ? 1 : 0.65) : 0;
+      q.v = ball.some((b) => Math.abs((b.ri || 0) - q.i) < 6) || G.beam > 0.05 ? 1 : lerp(q.v, want, Math.min(1, dt * 7)); ART.railLamp(ctx, q, rp.metal, q.v); if (q.v > 0.12) glow(q.x, q.y, 13, rp.metal === 'brass' ? '#E9B8FF' : '#A9F6EA', q.v * 0.6);
+    });
+  });
+}
 function drawParticles(dt) {                        // short sparks off the hardware
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i]; p.life += dt; if (p.life >= p.max) { particles.splice(i, 1); continue; }
@@ -894,7 +935,7 @@ function draw(dt) {
   flippers.forEach(drawFlipper);
   G.balls.forEach((b) => { if (b.st !== 'scoop') { b.trail.push([b.x, b.y]); if (b.trail.length > 5) b.trail.shift(); } if (b.st !== 'ramp') drawBall(b); });
   ctx.setTransform(1, 0, 0, 1, 0, 0); if (overlay) ctx.drawImage(overlay, sx * pxScale, sy * pxScale); ctx.setTransform(pxScale, 0, 0, pxScale, sx * pxScale, sy * pxScale);
-  G.balls.forEach((b) => { if (b.st === 'ramp') drawBall(b); });
+  drawRailLamps(dt); G.balls.forEach((b) => { if (b.st === 'ramp') { drawBall(b); caged(b); } });
   drawParticles(dt);
   // red flasher domes in the top corners carry the big moments
   G.beam = Math.max(0, G.beam - dt * 0.8);
