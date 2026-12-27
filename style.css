@@ -44,20 +44,26 @@ html, body {
 .screen { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; padding: 14px; background: rgba(13, 10, 9, .82); overflow: auto; touch-action: pan-y; }
 .screen.glass { padding: 0; flex-direction: column; align-items: stretch; background: var(--key); }
 .pane { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; border-bottom: 5px solid #000; }
-.pane canvas, .user-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pane > canvas, .user-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 
-/* Front of the cabinet: lit start button beside the coin-door plate */
-.front { flex: none; display: flex; align-items: center; gap: 18px; padding: 16px 18px; background: linear-gradient(#3A1D4E, #1C1029); border-top: 2px solid #C9D3DC; }
-.front-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
-.front p { margin: 0; line-height: 1.2; font-weight: 600; }
-.best-line b { font-weight: 700; color: #FFE08A; font-variant-numeric: tabular-nums; }
+/* Front of the cabinet: a jewelled start button between two engraved brass plates */
+.front { flex: none; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; justify-items: center; gap: 2px 8px; padding: 6px 12px 10px; background: radial-gradient(ellipse at 50% 40%, #5B2C78 0, #34194A 45%, #180D24 100%); border-top: 3px solid #B57A2C; box-shadow: inset 0 1px 0 #FFF6D2, inset 0 5px 0 -2px #100D18; }
+.front p { margin: 0; }
+.plate { width: 100%; max-width: 124px; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 6px 8px; font: 700 17px/1.1 var(--ui); text-align: center; color: #2B1606; border: 2px solid var(--key); border-radius: 5px; background: linear-gradient(170deg, #FFF0BE 0, #E6B558 38%, #B57A2C 62%, #E9BE62 100%); box-shadow: inset 0 0 0 2px rgba(90, 53, 18, .55), 0 3px 0 #08060E; }
+button.plate { cursor: pointer; } button.plate:active { transform: translateY(2px); box-shadow: inset 0 0 0 2px rgba(90, 53, 18, .55); }
+.plate.still { color: #F7DFA2; background: #140C1F; border-color: #B57A2C; box-shadow: inset 0 2px 6px #000; font-weight: 600; font-size: 15px; }
+.plate b { font-size: 20px; font-weight: 700; color: #FFE9A6; font-variant-numeric: tabular-nums; }
+.tag { grid-column: 1 / -1; text-align: center; font-weight: 600; line-height: 1.2; font-size: 16px; text-wrap: balance; }
 
 .btn { font: 700 18px/1.1 var(--ui); min-height: 44px; padding: 9px 18px; border-radius: 6px; cursor: pointer; border: 2px solid var(--key); color: var(--key); background: var(--cream); }
 .btn.primary { background: var(--yellow); box-shadow: 0 3px 0 var(--key); }
 .btn:active { transform: translateY(2px); box-shadow: none; }
-.btn.start { flex: none; width: 112px; height: 112px; padding: 8px; border-radius: 50%; border: 3px solid var(--key); font: 400 25px/1 var(--title); background: radial-gradient(circle at 50% 42%, #FFFFFF 0, #A8F3E8 42%, #2FA9A8 100%); box-shadow: 0 0 0 6px #B5B2AB, 0 0 0 8px var(--key), 0 0 26px 8px rgba(111, 233, 220, .4); }
-.btn.start:active { transform: scale(.96); }
-.btn.start:focus-visible { outline-offset: 10px; }
+.btn.start { position: relative; width: 158px; height: 158px; padding: 0; border: 0; border-radius: 50%; background: none; box-shadow: none; font: 400 25px/.95 var(--title); color: #06262E; }
+.btn.start canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.btn.start span { position: relative; display: block; width: 74px; margin: 0 auto; text-shadow: 0 1px 0 rgba(255, 255, 255, .75); }
+.btn.start.two { font-size: 21px; }
+.btn.start:active { transform: scale(.95); }
+.btn.start:focus-visible { outline-offset: -4px; }
 
 /* Printed cards */
 .card { position: relative; width: min(100%, 370px); max-height: 100%; overflow: auto; padding: 20px 20px 18px; display: flex; flex-direction: column; gap: 13px; background: var(--cream); color: var(--key); border: 2px solid var(--key); outline: 2px solid var(--red); outline-offset: -9px; touch-action: pan-y; }
@@ -65,16 +71,24 @@ html, body {
 .btn-row { display: flex; flex-direction: column; gap: 9px; }
 .how { margin: 0; padding: 0; list-style: none; display: grid; gap: 7px; font-size: 16px; line-height: 1.22; }
 .how b { font-weight: 700; color: var(--red); margin-right: 4px; }
-.score-card { width: min(84%, 310px); }
-.stamp { margin: 0; text-align: center; font-weight: 700; font-size: 19px; background: var(--yellow); border: 2px solid var(--key); padding: 2px 8px; }
-.score-card dl { margin: 0; } .score-card dl div { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; border-bottom: 1.5px solid var(--key); padding: 5px 0; }
-.score-card dt { font-weight: 600; } .score-card dd { margin: 0; font-weight: 700; font-size: 27px; font-variant-numeric: tabular-nums; }
-.lamps-t { margin: 0; font-weight: 600; }
-#overModes { display: flex; flex-wrap: wrap; gap: 5px; margin-top: -6px; }
-#overModes span { font-size: 15px; font-weight: 600; padding: 1px 9px; border: 1.5px solid var(--key); border-radius: 20px; color: #5E5342; }
-#overModes span.done { background: var(--yellow); color: var(--key); }
+
+/* Ending plaque */
+#screenOver .pane { place-items: start center; }
+.plaque { position: relative; width: min(94%, 390px); margin-top: 4px; padding: 44px 30px 32px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.plaque > * { position: relative; margin: 0; }
+#plaqueArt { position: absolute; inset: -20px; width: calc(100% + 40px); height: calc(100% + 40px); }
+.plaque h2 { font: 400 39px/1.05 var(--title); background: linear-gradient(#FFFFFF 12%, #B4C6D6 46%, #6D829B 56%, #FFFFFF 66%, #B4C6D6 92%); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 2px 0 #0B0818); }
+.rank { font: 400 19px/1.2 var(--title); color: #A9F2E8; }
+.big { font: 700 66px/1.05 var(--ui); font-variant-numeric: tabular-nums; background: linear-gradient(#FFF6CF 14%, #F2C25C 48%, #B0701F 57%, #FFF0B8 68%, #F2C25C 92%); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 3px 0 #1B0C10); }
+.big.long { font-size: 52px; }
+.ribbon { font: 700 18px/1 var(--ui); color: #FFF6E0; padding: 7px 26px 8px; background: linear-gradient(#D0407E, #8C1F55); clip-path: polygon(0 0, 100% 0, calc(100% - 11px) 50%, 100% 100%, 0 100%, 11px 50%); }
+#overModes { list-style: none; padding: 0; margin-top: 10px; display: grid; grid-template-columns: repeat(5, 1fr); width: 100%; }
+#overModes li { display: flex; flex-direction: column; align-items: center; font-size: 14px; font-weight: 600; line-height: 1.1; color: #A7A0C0; }
+#overModes li.done { color: #FFE9A6; }
+#overModes canvas { width: 52px; height: 52px; }
 
 @media (max-height: 620px) {
-  .front { padding: 10px 14px; } .btn.start { width: 88px; height: 88px; font-size: 19px; } .front-copy > p:first-child { display: none; }
+  .front { padding: 4px 10px 6px; } .btn.start { width: 116px; height: 116px; font-size: 19px; } .btn.start span { width: 56px; } .btn.start.two { font-size: 16px; } .tag { display: none; }
+  .plaque { padding: 38px 28px 26px; } .plaque h2 { font-size: 29px; } .rank { font-size: 16px; } .big { font-size: 46px; } .big.long { font-size: 40px; } #overModes canvas { width: 40px; height: 40px; } #overModes li { font-size: 13px; } #overModes { margin-top: 4px; }
   .card { gap: 9px; padding: 16px; } .how { font-size: 14.5px; gap: 4px; }
 }

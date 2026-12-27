@@ -44,12 +44,10 @@
       <h1 id="ttl" class="sr-only">Lost Cities Pinball</h1>
       <div class="pane"><canvas id="glassTitle" aria-hidden="true"></canvas><img class="user-art" src="assets/title.png" alt="" hidden onload="this.hidden=false" onerror="this.remove()"></div>
       <div class="front">
-        <button id="btnPlay" type="button" class="btn primary start">Start</button>
-        <div class="front-copy">
-          <p>Light the crystals, lock the Foxfire tower and hold off the Neverseen.</p>
-          <p class="best-line">High score <b id="titleBest">0</b></p>
-          <button id="btnHow" type="button" class="btn ghost">How to play</button>
-        </div>
+        <button id="btnHow" type="button" class="plate">How to play</button>
+        <button id="btnPlay" type="button" class="btn primary start"><canvas width="400" height="400" aria-hidden="true"></canvas><span>Start</span></button>
+        <p class="plate still">High score <b id="titleBest">0</b></p>
+        <p class="tag">Light the crystals, lock the Foxfire tower and hold off the Neverseen.</p>
       </div>
     </section>
 
@@ -84,19 +82,21 @@
       </div>
     </section>
 
-    <!-- Game over: score card in front of the backglass -->
+    <!-- Game over: a jewelled plaque in front of the backglass -->
     <section id="screenOver" class="screen glass" hidden aria-labelledby="overTtl">
-      <div class="pane"><canvas id="glassOver" aria-hidden="true"></canvas>
-        <div class="card score-card">
+      <div class="pane"><canvas id="glassOver" aria-hidden="true"></canvas><canvas id="overFx" aria-hidden="true"></canvas>
+        <div class="plaque"><canvas id="plaqueArt" aria-hidden="true"></canvas>
           <h2 id="overTtl">Game over</h2>
-          <p class="stamp" id="newBest" hidden>New high score</p>
-          <dl><div><dt>Your score</dt><dd id="overScore">0</dd></div><div><dt>High score</dt><dd id="overBest">0</dd></div></dl>
-          <p class="lamps-t">Modes cleared</p><div id="overModes"></div>
+          <p class="rank" id="overRank"></p>
+          <p class="big" id="overScore">0</p>
+          <p class="ribbon" id="newBest" hidden>New high score</p>
+          <ul id="overModes" aria-label="Modes cleared"></ul>
         </div>
       </div>
       <div class="front">
-        <button id="btnAgain" type="button" class="btn primary start">Play again</button>
-        <div class="front-copy"><button id="btnMenu" type="button" class="btn ghost">Menu</button></div>
+        <button id="btnMenu" type="button" class="plate">Menu</button>
+        <button id="btnAgain" type="button" class="btn primary start two"><canvas width="400" height="400" aria-hidden="true"></canvas><span>Play again</span></button>
+        <p class="plate still">High score <b id="overBest">0</b></p>
       </div>
     </section>
   </main>

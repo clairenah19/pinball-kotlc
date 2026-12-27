@@ -118,6 +118,10 @@ const segs = [];
 function addSeg(ax, ay, bx, by, o) {
   segs.push(Object.assign({ ax, ay, bx, by, e: CONFIG.physics.wallBounce, kick: 0, minImpact: 0, glow: 0 }, o || {}));
 }
+const APRON = {                                        // from beside each flipper, down the slope, into the hole
+  left:  [[118, 664], [118, 705.7], [140, 712], [172, 736], [176, 790]],
+  right: [[282, 664], [282, 698.4], [244, 712], [227, 736], [225, 790]]
+};
 const ARCH = { cx: 200, cy: 200, r: 192 };
 (function buildWalls() {
   const n = 48; let px = ARCH.cx - ARCH.r, py = ARCH.cy;
@@ -132,6 +136,9 @@ const ARCH = { cx: 200, cy: 200, r: 192 };
   addSeg(8, 570, 118, 662, { kick: CONFIG.sling.kick, minImpact: CONFIG.sling.minImpact, sling: true, e: 0.35 });   // left guide / slingshot
   addSeg(362, 252, 392, 226, { oneWay: true, gate: true, e: 0.3 });   // one-way launch gate: lets the ball out, never back in
   addSeg(362, 570, 282, 662, { kick: CONFIG.sling.kick, minImpact: CONFIG.sling.minImpact, sling: true, e: 0.35 }); // right guide / slingshot
+  // drain funnel: the painted apron is solid, so a lost ball rolls down it to the hole instead of across the cards
+  const rubber = { e: 0.25 }, chain = (p) => { for (let i = 1; i < p.length; i++) addSeg(p[i - 1][0], p[i - 1][1], p[i][0], p[i][1], rubber); };
+  chain(APRON.left); chain(APRON.right);
 })();
 
 const bumpers = [[150, 236], [250, 236], [200, 296]].map((p, i) => ({ x: p[0], y: p[1], r: CONFIG.bumper.radius, flash: 0, ci: i }));
@@ -345,11 +352,15 @@ function ballDrained(b) {
   updateHudFull();
 }
 
+// The rank shown on the ending plaque
+const RANKS = [[300000, 'Councillor'], [150000, 'Regent'], [75000, 'Elite prodigy'], [25000, 'Foxfire prodigy'], [0, 'Foxfire novice']];
+function rankFor(score) { return 'Your rank: ' + RANKS.find((r) => score >= r[0])[1]; }
 function gameOver() {
   G.phase = 'over';
   if (G.score > G.best) { G.best = G.score; G.newBest = true; store.set('best', G.best); }
-  $('overScore').textContent = fmt(G.score); $('overBest').textContent = fmt(G.best); $('newBest').hidden = !G.newBest;
-  $('overModes').innerHTML = MODE_KEYS.map((k) => '<span class="' + (G.modes[k] ? 'done' : '') + '">' + MODE_NAMES[k] + '</span>').join('');
+  $('overBest').textContent = fmt(G.best); $('newBest').hidden = !G.newBest; $('overRank').textContent = rankFor(G.score);
+  $('overScore').classList.toggle('long', G.score >= 1e6); $('overScore').setAttribute('aria-label', 'Your score: ' + fmt(G.score)); endT = 0; confetti.length = 0;
+  $('overModes').innerHTML = MODE_KEYS.map((k) => '<li class="' + (G.modes[k] ? 'done' : '') + '"><canvas width="156" height="156" aria-hidden="true"></canvas>' + MODE_NAMES[k] + '<span class="sr-only">' + (G.modes[k] ? ' cleared' : ' not cleared') + '</span></li>').join('');
   $('best').textContent = fmt(G.best); $('titleBest').textContent = fmt(G.best);
   showScreen('screenOver');
 }
@@ -719,6 +730,9 @@ function paintGlass() {
     const d = Math.min(window.devicePixelRatio || 1, 2), k = w / 400; c.width = w * d; c.height = h * d;
     const g = c.getContext('2d'); g.setTransform(k * d, 0, 0, k * d, 0, 0); ART.backglass(g, h / k); if (id === 'glassTitle') ART.backglassTitle(g, h / k);
   });
+  const c = $('plaqueArt'), w = c.clientWidth, h = c.clientHeight, d = Math.min(window.devicePixelRatio || 1, 2); if (!w || !h) return;
+  c.width = w * d; c.height = h * d; let g = c.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.translate(20, 20); ART.plaque(g, w - 40, h - 40);
+  document.querySelectorAll('#overModes canvas').forEach((m, i) => { g = m.getContext('2d'); g.setTransform(2.6, 0, 0, 2.6, 0, 0); g.clearRect(0, 0, 60, 60); ART.modeGem(g, i, G.modes[MODE_KEYS[i]]); });
 }
 
 /* ----- dynamic hardware. Light comes from the upper left, so shadows fall down and right ----- */
@@ -993,7 +1007,20 @@ function updateScoreDisplay(dt) {
   elScore.textContent = fmt(G.display); elBest.textContent = fmt(Math.max(G.best, G.score));
 }
 
+// Living parts of the title and ending screens: the start jewel, the score rolling up, crystals raining on a new best
+let endT = 0, frontT = 0; const confetti = [];
+function drawFront(dt) {
+  const over = !$('screenOver').hidden, title = !$('screenTitle').hidden; if (!over && !title) return;
+  frontT += dt; if (R.reduced ? !(drawFront.done === (over ? 2 : 1)) : true) { const g = $(over ? 'btnAgain' : 'btnPlay').firstElementChild.getContext('2d'); g.setTransform(2, 0, 0, 2, 0, 0); ART.startGem(g, frontT, R.reduced); drawFront.done = R.reduced ? (over ? 2 : 1) : 0; }
+  if (!over) return;
+  endT += dt; const k = R.reduced ? 1 : clamp(endT / 1.3, 0, 1), txt = fmt(Math.round(G.score * (1 - Math.pow(1 - k, 3)))); if ($('overScore').textContent !== txt) $('overScore').textContent = txt;
+  const c = $('overFx'), w = c.clientWidth, h = c.clientHeight; if (c.width !== w * 2 || c.height !== h * 2) { c.width = w * 2; c.height = h * 2; } const g = c.getContext('2d'); g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, w, h);
+  if (!G.newBest || R.reduced) return;
+  if (endT > 1.1 && endT < 4.5 && confetti.length < 46 && Math.random() < dt * 22) confetti.push({ x: rand(0, w), y: -14, s: rand(9, 20), r: rand(0, TAU), w: rand(-3, 3), v: rand(70, 150), d: rand(-14, 14), c: Math.floor(rand(0, 5)), a: 0.95 });
+  for (let i = confetti.length - 1; i >= 0; i--) { const p = confetti[i]; p.y += p.v * dt; p.x += p.d * dt; p.r += p.w * dt; if (p.y > h * 0.8) p.a -= dt * 1.5; if (p.a <= 0) { confetti.splice(i, 1); continue; } ART.fallingShard(g, p); }
+}
 function showScreen(id) {
+  drawFront.done = 0;
   ['screenTitle', 'screenHow', 'screenPause', 'screenOver'].forEach((s) => { $(s).hidden = s !== id; });
   paintGlass();
   if (id) { const el = $(id).querySelector('.btn.primary'); if (el) setTimeout(() => el.focus({ preventScroll: true }), 30); }
@@ -1072,7 +1099,7 @@ function frame(now) {
     updateRules(dt); updateFx(dt);
   } else if (G.phase !== 'paused') { G.time += dt; updateFx(dt); }
   if (G.phase !== 'paused') flippers.forEach((f) => { if (G.phase !== 'play') { f.a += (CONFIG.flipper.restAngle - f.a) * 0.2; f.omega = 0; } });
-  draw(G.phase === 'paused' ? 0 : dt);
+  draw(G.phase === 'paused' ? 0 : dt);  drawFront(dt);
   updateScoreDisplay(dt); updateHudFull_cheap();
   requestAnimationFrame(frame);
 }

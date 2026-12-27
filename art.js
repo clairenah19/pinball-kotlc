@@ -330,7 +330,7 @@ function base(g, T) {
   [1, -1].forEach((d) => {
     const X = (x) => (d > 0 ? x : 370 - x + (x > 110 ? 30 * (x - 110) / 64 : 0)), Q = (p) => p.map((c) => [X(c[0]), c[1]]), ap = Q([[0, 676], [70, 692], [140, 712], [172, 736], [176, H], [0, H]]);
     g.save(); g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = 10; poly(g, ap, INK.plum); g.restore(); const af = g.createLinearGradient(0, 676, 0, H); af.addColorStop(0, '#4A2560'); af.addColorStop(1, '#170C24'); poly(g, ap, af, 2.4);
-    line(g, Q([[2, 680], [70, 695.5], [139, 715], [169, 738]]), INK.silver, 1.6);
+    { const lip = Q([[118, 705.7], [140, 712], [172, 736], [176, H]]); line(g, lip, 'rgba(0,0,0,.5)', 6, 0, 4); line(g, lip, INK.key, 6); line(g, lip, METAL.brass[1], 4.2); line(g, lip, METAL.brass[2], 2, -0.3, -0.6); line(g, lip, METAL.brass[3], 0.7, -0.4, -1.1); line(g, Q([[2, 678], [70, 693.5], [118, 706]]), INK.silver, 1.6); [[118, 705.7], [140, 712], [172, 736]].forEach((q) => screw(g, X(q[0]), q[1], 2.4, q[0])); }
     g.save(); g.translate(d > 0 ? 62 : 300, 731); g.rotate(d * 0.12); g.fillStyle = 'rgba(0,0,0,.4)'; g.fillRect(-46, -14, 95, 38); g.fillStyle = INK.cream; g.fillRect(-47, -16, 94, 37); g.strokeStyle = INK.key; g.lineWidth = 0.8; g.strokeRect(-47, -16, 94, 37); g.strokeStyle = INK.red; g.strokeRect(-45, -14, 90, 33);
     if (d > 0) { label(g, 'INSTRUCTIONS', 0, -5, 8.5, INK.red); ['LIGHT 5 CRYSTALS FOR LIGHT LEAP', 'LOCK 3 BALLS FOR MULTIBALL', 'FINISH ALL 5 LAMPS FOR KEEPER'].forEach((t, i) => label(g, t, 0, 2.5 + i * 6.5, 6.2, INK.key)); }
     else { label(g, '3 BALLS PER GAME', 0, -4, 9, INK.red); label(g, 'JACKPOT 8,000', 0, 5.5, 8, INK.key); label(g, 'KEEPER 50,000', 0, 14, 8, INK.key); }
@@ -402,6 +402,51 @@ function backglassTitle(g, h) {
   const z = Math.min(1, h / 480), y = h > 480 ? 74 : 56; lettering(g, 'LOST CITIES', 200, y, 64 * z, SILVER, 1); lettering(g, 'PINBALL', 200, y + 46 * z, 38 * z, GOLD, 7);
 }
 
+// ----- Cabinet front: the jewelled start button, the ending plaque and its mode gems -----
+// A ring of turned metal: colour swings round it the way light does on a polished bezel
+function ring(g, x, y, r, w, metal) {
+  const c = METAL[metal]; g.lineCap = 'butt'; g.lineWidth = w + 2.4; g.strokeStyle = INK.key; g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke();
+  for (let i = 0; i < 72; i++) { const a = i / 72 * TAU, t = 0.5 + 0.32 * Math.cos(a * 2 + 1.5) + 0.26 * Math.cos(a + 2.2); g.beginPath(); g.arc(x, y, r, a, a + TAU / 72 + 0.02); g.lineWidth = w; g.strokeStyle = t < 0.5 ? hex(c[0], c[1], t * 2) : hex(c[1], c[3], t * 2 - 1); g.stroke(); }
+}
+// Round brilliant seen from above. c = [lit, body, shade, rim]; t turns the light, lit = 0 to 1
+function brilliant(g, x, y, r, c, n, t, lit, table) {
+  const P = (k, q) => { const a = (k / n) * TAU - Math.PI / 2; return [x + Math.cos(a) * r * q, y + Math.sin(a) * r * q]; }, T = table, M = (1 + T) / 2 + 0.02;
+  const face = (p, k, s) => { const a = (k / n) * TAU - Math.PI / 2, f = 0.5 + 0.5 * Math.cos(a + 2.3) , w = 0.5 + 0.5 * Math.sin(t * 1.3 + k * 2.4 + s * 1.7), v = Math.min(1, f * 0.6 + w * 0.45) * (0.35 + 0.65 * lit); poly(g, p, v < 0.5 ? hex(c[2], c[1], v * 2) : hex(c[1], c[0], v * 2 - 1), 0.7, hex(c[1], c[3], 0.35 + lit * 0.3)); };
+  for (let k = 0; k < n; k++) { face([P(k, 1), P(k + 0.5, 1), P(k + 0.5, M)], k + 0.2, 0); face([P(k + 0.5, 1), P(k + 1, 1), P(k + 0.5, M)], k + 0.8, 1); face([P(k, 1), P(k + 0.5, M), P(k, T), P(k - 0.5, M)], k, 2); face([P(k, T), P(k + 0.5, M), P(k + 1, T)], k + 0.5, 3); }
+  const top = []; for (let k = 0; k < n; k++) top.push(P(k, T)); const q = g.createLinearGradient(x - r * T, y - r * T, x + r * T, y + r * T);
+  q.addColorStop(0, hex(c[1], c[3], 0.3 + lit * 0.7)); q.addColorStop(0.55, hex(c[2], c[0], 0.2 + lit * 0.75)); q.addColorStop(1, hex(c[2], c[1], 0.3 + lit * 0.6)); poly(g, top, q, 1, hex(c[1], c[3], 0.6));
+}
+// 200 x 200. t = seconds, or 0 when motion is reduced
+function startGem(g, t, still) {
+  g.clearRect(0, 0, 200, 200); const pulse = still ? 0.8 : 0.72 + 0.28 * Math.sin(t * 2.2);
+  bloom(g, 100, 100, 100, '#59E0D4', 0.5 * pulse, 'source-over'); disc(g, 100, 105, 84, 'rgba(0,0,0,.55)');
+  // eight crystal points behind the bezel, like a compass rose
+  for (let k = 0; k < 8; k++) { const a = k / 8 * TAU, L = k % 2 ? 90 : 98, X = (u, v) => [100 + Math.cos(a) * u - Math.sin(a) * v, 100 + Math.sin(a) * u + Math.cos(a) * v], q = CUTS[k % 2 ? 1 : 0]; poly(g, [X(70, -11), X(L, 0), X(70, 11)], q[1], 1.4); poly(g, [X(70, -11), X(L, 0), X(70, 0)], q[0]); }
+  ring(g, 100, 100, 77, 9, 'brass'); disc(g, 100, 100, 71, '#1A1030'); ring(g, 100, 100, 58, 5, 'brass');
+  for (let k = 0; k < 20; k++) { const a = k / 20 * TAU - Math.PI / 2, x = 100 + Math.cos(a) * 67, y = 100 + Math.sin(a) * 67, on = still ? 0.8 : Math.pow(0.5 + 0.5 * Math.cos((k / 20 * 4 - t * 0.9) * TAU), 2); disc(g, x, y, 4, hex('#5B3414', '#FFE9A6', on), 0.9); if (on > 0.4) { disc(g, x, y, 1.8, '#FFFBEA'); bloom(g, x, y, 10, '#FFC864', on * 0.7); } }
+  brilliant(g, 100, 100, 55, CUTS[0], 10, still ? 1 : t, 0.75 + 0.25 * pulse, 0.7);
+  for (let k = 0; k < 5; k++) { const a = k / 5 * TAU - Math.PI / 2, x = 100 + Math.cos(a) * 56, y = 100 + Math.sin(a) * 56; disc(g, x, y, 4.2, METAL.brass[2], 1.1); disc(g, x - 1, y - 1.2, 1.4, '#FFF6D2'); }   // claws
+  const s = still ? 0.6 : Math.max(0, Math.sin(t * 1.7)); g.save(); g.globalCompositeOperation = 'screen'; g.globalAlpha = s; line(g, [[66, 57], [66, 81]], '#fff', 1.2); line(g, [[54, 69], [78, 69]], '#fff', 1.2); g.restore(); bloom(g, 66, 69, 9, '#FFFFFF', s);
+}
+function modeGem(g, i, lit) {                       // 60 x 60: a jewel in a brass cup, dark until its mode is cleared
+  if (lit) bloom(g, 30, 30, 30, CUTS[i][1], 0.95, 'source-over'); disc(g, 30, 32, 22, 'rgba(0,0,0,.5)'); ring(g, 30, 30, 20, 4, lit ? 'brass' : 'chrome'); brilliant(g, 30, 30, 17, lit ? CUTS[i] : ['#54506E', '#332E4C', '#191530', '#77728F'], 8, i, lit ? 1 : 0.35, 0.55);
+  if (lit) { line(g, [[24, 18], [24, 28]], '#fff', 1); line(g, [[19, 23], [29, 23]], '#fff', 1); }
+}
+// Ending plaque: midnight glass in a brass frame with a pointed crest and crystals growing out of the corners
+function plaque(g, w, h) {
+  const rnd = seeded(77), m = 15, top = 34, cx = w / 2, edge = (k) => [[m + k, h - m - k - 14], [m + k, top + 18 + k * 0.4], [m + 18 + k * 0.4, top + k], [cx - 58, top + k], [cx - 30, top - 14 + k], [cx, top - 24 + k], [cx + 30, top - 14 + k], [cx + 58, top + k], [w - m - 18 - k * 0.4, top + k], [w - m - k, top + 18 + k * 0.4], [w - m - k, h - m - k - 14], [w - m - k - 14, h - m - k], [m + k + 14, h - m - k]];
+  const cluster = (x, y, a, s) => [[-0.75, 0.62, 1], [0.8, 0.6, 3], [-0.38, 0.86, 4], [0.42, 0.84, 1], [0, 1.1, 0]].forEach((q) => { const A = a + q[0], L = 34 * q[1] * s; shard(g, x + Math.cos(A) * L * 0.6, y + Math.sin(A) * L * 0.6, L, L * 0.26, A, q[2]); });
+  cluster(m + 12, top + 12, -2.36, 0.72); cluster(w - m - 12, top + 12, -0.78, 0.72); cluster(m + 12, h - m - 12, 2.36, 0.66); cluster(w - m - 12, h - m - 12, 0.78, 0.66);
+  g.save(); g.shadowColor = 'rgba(0,0,0,.75)'; g.shadowBlur = 18; g.shadowOffsetY = 8; poly(g, edge(0), '#0E0A24'); g.restore();
+  g.save(); g.beginPath(); edge(0).forEach((p) => g.lineTo(p[0], p[1])); g.closePath(); g.clip(); const q = g.createLinearGradient(0, 0, 0, h); q.addColorStop(0, '#3C1B58'); q.addColorStop(0.45, '#1D1744'); q.addColorStop(1, '#0C2440'); g.fillStyle = q; g.fillRect(0, 0, w, h);
+  brush(g, 0, 0, w, h, ['#7A3A9C', '#2E5FA0', '#1F8C9C', '#A03B7C'], 90, 2.5, rnd); bloom(g, cx, h * 0.44, w * 0.42, '#2FA9B4', 0.4); sparks(g, 10, 10, w - 20, h - 20, 60, rnd); g.restore();
+  const E = edge(0).concat([edge(0)[0], edge(0)[1]]); line(g, E, INK.key, 9); line(g, E, METAL.brass[0], 6.6); line(g, E, METAL.brass[1], 5); line(g, E, METAL.brass[2], 2.4, -0.5, -0.8); line(g, E, METAL.brass[3], 0.8, -0.8, -1.4);
+  const I = edge(9); line(g, I.concat([I[0]]), 'rgba(239,197,108,.55)', 1);
+  edge(0).filter((_, i) => i < 3 || i > 7).forEach((p) => { disc(g, p[0], p[1], 3.6, METAL.brass[2], 1); disc(g, p[0] - 1, p[1] - 1, 1.2, '#FFF6D2'); });
+  ring(g, cx, top - 16, 13, 4, 'brass'); brilliant(g, cx, top - 16, 11, CUTS[3], 8, 2, 1, 0.5);
+}
+function fallingShard(g, p) { g.save(); g.globalAlpha = p.a; shard(g, p.x, p.y, p.s, p.s * 0.3 * (0.35 + 0.65 * Math.abs(Math.cos(p.r * 1.7))), p.r, p.c); g.restore(); }
+
 /* ---------- 6. Dot-matrix display ---------- */
 const FONT = {};
 (' :0000000000|!:00005F0000|\':0004030000|+:08083E0808|,:0050300000|-:0808080808|.:0060600000|/:2010080402|0:3E4141413E|1:00427F4000|2:4261514946|3:2141454B31|4:1814127F10|5:2745454539|6:3C4A494930|7:0171090503|8:3649494936|9:064949291E|' +
@@ -430,5 +475,5 @@ function makeDmd(canvas) {
   return api;
 }
 
-return { INK, INSERTS, LABEL, base, over, insert, backglass, backglassTitle, makeDmd, poly, disc, line, steel, screw, label, HUES, rail, railGuards, railLamps, railLamp };
+return { INK, INSERTS, LABEL, base, over, insert, backglass, backglassTitle, makeDmd, poly, disc, line, steel, screw, label, HUES, rail, railGuards, railLamps, railLamp, startGem, modeGem, plaque, fallingShard, lettering, SILVER, GOLD };
 })();
