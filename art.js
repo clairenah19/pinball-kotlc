@@ -240,7 +240,7 @@ function base(g, T) {
 
   // --- slingshot plastics: printed, edge-lit, screwed down ---
   [1, -1].forEach((d) => {
-    const X = (x) => (d > 0 ? x : 370 - x), Q = (p) => p.map((c) => [X(c[0]), c[1]]), plastic = Q([[12, 586], [104, 663], [100, 678], [62, 684], [12, 662]]);
+    const X = (x) => (d > 0 ? x : 362 - (x - 8) * 80 / 110), Q = (p) => p.map((c) => [X(c[0]), c[1]]), plastic = Q([[12, 586], [104, 663], [100, 678], [62, 684], [12, 662]]);
     poly(g, Q([[8, 572], [118, 664], [118, 700], [8, 700]]), '#0E0B0A');
     g.save(); g.translate(3, 6); poly(g, plastic, 'rgba(0,0,0,.6)'); g.restore(); poly(g, plastic, INK.red, 3.4);
     g.save(); poly(g, plastic, INK.red); g.clip();

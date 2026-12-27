@@ -47,13 +47,13 @@ const CONFIG = {
     right: { x: 282, y: 662 }
   },
 
-  launch: { x: 377, y: 686, speed: 1560, delay: 0.9, jitter: 25, settleTime: 0.7 },
+  launch: { x: 377, y: 686, speedMin: 1050, speedMax: 1160, delay: 0.45, jitter: 25, settleTime: 0.7 },
   ballSave: 7,             // seconds of ball save at the start of each ball
   startBalls: 3,
   maxMult: 5,
 
   bumper: { radius: 22, kick: 330, minOut: 430 },   // kick is added along the bounce normal
-  sling:  { kick: 280, minImpact: 220 },            // the lower guides kick like slingshots
+  sling:  { kick: 280, minImpact: 220, tire: [1, 0.35, 0] },   // the lower guides kick like slingshots; tire = kick strength on back-to-back hits, so the ball can't ping-pong between them
   spinner: { spinPerSpeed: 0.06, friction: 2.2, spinsForBonus: 20 },
 
   scores: {
@@ -136,9 +136,9 @@ const ARCH = { cx: 200, cy: 200, r: 192 };
 
 const bumpers = [[150, 236], [250, 236], [200, 296]].map((p, i) => ({ x: p[0], y: p[1], r: CONFIG.bumper.radius, flash: 0, ci: i }));
 const crystals = [120, 160, 200, 240, 280].map((x, i) => ({ x, y: 98, r: 10, lit: false, flash: 0, note: i, cd: 0 }));
-const ORB_DEFS = [
+const ORB_DEFS = [                                     // keep every gap to a wall wider than the ball (16px) or it can wedge
   { x: 62, y: 330, name: 'TELEPATH', ch: 'T' }, { x: 62, y: 392, name: 'EMPATH', ch: 'E' },
-  { x: 338, y: 330, name: 'TELEPORTER', ch: 'Tp' }, { x: 338, y: 392, name: 'CONJURER', ch: 'C' }
+  { x: 322, y: 330, name: 'TELEPORTER', ch: 'Tp' }, { x: 322, y: 392, name: 'CONJURER', ch: 'C' }
 ];
 const orbs = ORB_DEFS.map((o) => ({ x: o.x, y: o.y, r: 10, name: o.name, ch: o.ch, lit: false, flash: 0, cd: 0 }));
 const spinner = { x: 200, y: 158, r: 18, angle: 0, w: 0 };
@@ -299,7 +299,7 @@ function addScore(base, x, y, noMult, color) {
 function setMult(m) { G.mult = clamp(m, 1, CONFIG.maxMult); }
 
 /* ----- ball lifecycle ----- */
-function newBallObj(st) { return { x: CONFIG.launch.x, y: CONFIG.launch.y, vx: 0, vy: 0, st: st || 'held', t: CONFIG.launch.delay, trail: [], idle: 0, still: 0, cool: 0, lastRamp: 0, rt: 0 }; }
+function newBallObj(st) { return { x: CONFIG.launch.x, y: CONFIG.launch.y, vx: 0, vy: 0, st: st || 'held', t: CONFIG.launch.delay, trail: [], idle: 0, still: 0, cool: 0, slings: 0, ax: 0, ay: 0, stuck: 0, lastRamp: 0, rt: 0 }; }
 function serve(paid) {
   const b = newBallObj('held'); G.balls.push(b);
   if (paid) G.saveT = CONFIG.ballSave;
@@ -307,7 +307,7 @@ function serve(paid) {
 }
 function launchBall(b) {
   b.st = 'play'; b.x = CONFIG.launch.x; b.y = CONFIG.launch.y;
-  b.vx = rand(-CONFIG.launch.jitter, CONFIG.launch.jitter) - 8; b.vy = -CONFIG.launch.speed; b.idle = 0; b.still = 0; b.cool = 0.3;
+  b.vx = rand(-CONFIG.launch.jitter, CONFIG.launch.jitter) - 8; b.vy = -rand(CONFIG.launch.speedMin, CONFIG.launch.speedMax); b.idle = 0; b.still = 0; b.cool = 0.3;
   SFX.launch(); vibrate(12);
 }
 
@@ -563,15 +563,16 @@ function stepBall(b, dt) {
 
   for (let i = 0; i < segs.length; i++) {                      // walls, arch, guides
     const s = segs[i]; if (s.oneWay && b.vy < 0) continue;
-    const imp = collideSeg(b, s.ax, s.ay, s.bx, s.by, 0, 0, s.e, null);
+    const power = s.kick ? CONFIG.sling.tire[Math.min(b.slings, CONFIG.sling.tire.length - 1)] : 1;
+    const imp = collideSeg(b, s.ax, s.ay, s.bx, s.by, 0, 0, s.e * power, null);
     if (imp) {
-      if (s.kick && imp > s.minImpact) { b.vx += b._nx * s.kick; b.vy += b._ny * s.kick; s.glow = 1; addScore(SC.sling); SFX.sling(); vibrate(10); burst(b.x, b.y, PAL.gold, 5, 150); }
+      if (s.kick && power > 0 && imp > s.minImpact) { b.slings++; b.vx += b._nx * s.kick * power; b.vy += b._ny * s.kick * power; s.glow = Math.max(s.glow, power); addScore(SC.sling); SFX.sling(); vibrate(10); burst(b.x, b.y, PAL.gold, 5, 150); }
       else if (imp > 250) { SFX.wall(imp); }
     }
   }
   for (let i = 0; i < flippers.length; i++) {                  // flippers: swing speed transfers to the ball
     const f = flippers[i], tip = flipperTip(f);
-    collideSeg(b, f.x, f.y, tip[0], tip[1], CONFIG.flipper.baseRadius, CONFIG.flipper.tipRadius, CONFIG.flipper.bounce, f);
+    if (collideSeg(b, f.x, f.y, tip[0], tip[1], CONFIG.flipper.baseRadius, CONFIG.flipper.tipRadius, CONFIG.flipper.bounce, f) && f.press) b.slings = 0;
   }
   for (let i = 0; i < bumpers.length; i++) {
     const bm = bumpers[i];
@@ -586,6 +587,8 @@ function stepBall(b, dt) {
   }
   for (let i = 0; i < crystals.length; i++) { const c = crystals[i]; if (collideCircle(b, c.x, c.y, c.r, 0.6, 60, 0)) hitCrystal(c); }
   for (let i = 0; i < orbs.length; i++) { const o = orbs[i]; if (collideCircle(b, o.x, o.y, o.r, 0.7, 40, 0)) hitOrb(o); }
+
+  if (b.y < 420) b.slings = 0;                                 // back up the table: the slingshots are fresh again
 
   // spinner (sensor): the faster you pass, the more it spins
   const sdx = b.x - spinner.x, sdy = b.y - spinner.y;
@@ -614,7 +617,10 @@ function stepBall(b, dt) {
   // anti-stall: a ball that stops mid table (not on a flipper) gets a nudge
   // a ball resting near the flippers while neither is held rolls to the centre drain
   if (sp < 15 && b.y >= 600 && b.x < 362 && !flippers[0].press && !flippers[1].press) { b.still += dt; if (b.still > 0.8) { b.vx += (b.x < 200 ? 1 : -1) * 120; b.vy += 60; b.still = 0; } }
-  else if (sp < 8 && b.y < 600) { b.still += dt; if (b.still > 1.6) { b.vx += rand(-200, 200); b.vy -= 260; b.still = 0; } } else b.still = 0;
+  else b.still = 0;
+  // higher up, go by position rather than speed, so a ball jittering in a tight spot is freed too
+  if (b.y >= 600 || b.x > 362 || Math.hypot(b.x - b.ax, b.y - b.ay) > 6) { b.ax = b.x; b.ay = b.y; b.stuck = 0; }
+  else { b.stuck += dt; if (b.stuck > 0.6) { b.vx = (b.x < 200 ? 1 : -1) * rand(60, 200); b.vy = -260; b.stuck = 0; } }
 }
 
 function ballVsBall() {
@@ -903,6 +909,7 @@ function draw(dt) {
   segs.forEach((s) => {
     if (!s.sling || s.glow <= 0) return; s.glow = Math.max(0, s.glow - dt * 6); const l = s.ax < 200, mx = (s.ax + s.bx) / 2 + (l ? 5 : -5) * s.glow, my = (s.ay + s.by) / 2 - 6 * s.glow, p = [[s.ax, s.ay], [mx, my], [s.bx, s.by]];
     glow(l ? 50 : 320, 640, 70, '#FFE9A8', s.glow * 0.9); ART.line(ctx, p, INK.key, 8.4); ART.line(ctx, p, '#F4F0E4', 6.4);
+    const q = [l ? 10 : 360.5, 572]; ART.disc(ctx, q[0], q[1], 8, '#EFEBDF', 1.2); ART.disc(ctx, q[0], q[1], 5, INK.yellow, 0.8); ART.screw(ctx, q[0], q[1], 2.2, 0.9);   // keep the post on top of the band
   });
   drawPlunger(dt); drawGate(dt);
   flippers.forEach(drawFlipper);

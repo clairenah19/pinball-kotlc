@@ -43,8 +43,8 @@ Every tuning value is in the `CONFIG` object at the top of `game.js`:
 
 - `physics.gravity`, `physics.wallBounce`, `physics.maxSpeed`, `physics.airDrag`: ball weight and bounce.
 - `flipper.swingUp`, `flipper.swingDown`, `flipper.bounce`, `flipper.length`: flipper strength and size. The ball leaves a flipper at roughly the flipper's surface speed (`length x swingUp` at the tip).
-- `launch.speed`, `launch.delay`, `ballSave`: auto-launch power, delay, and the ball-save window.
-- `bumper.kick`, `bumper.minOut`, `sling.kick`: how hard bumpers and the lower guides kick.
+- `launch.speedMin`, `launch.speedMax`, `launch.delay`, `ballSave`: auto-launch power, delay, and the ball-save window.
+- `bumper.kick`, `bumper.minOut`, `sling.kick`: how hard bumpers and the lower guides kick. `sling.tire` weakens back-to-back guide hits so the ball can't ping-pong.
 - `scores`: every score value.
 - `modes`: bumper hits that summon the Neverseen, hurry-up time and shots needed, Alicorn and wizard durations, locks needed for multiball.
 - `fx`: global multipliers for screen shake, flashes and particle count.
