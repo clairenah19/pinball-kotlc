@@ -1,0 +1,350 @@
+/* =====================================================================
+   LOST CITIES PINBALL: painted artwork and the dot-matrix display.
+   Original art in the mood of the book covers: whirling light, jewel
+   crystal, raw energy, caped travellers, engraved silver lettering.
+   game.js draws the moving hardware on top of it.
+
+     1. Inks and drawing helpers
+     2. Painted motifs (vortex, crystal spires, shards, energy, travellers)
+     3. Lamp inserts (the coloured lenses set into the playfield)
+     4. Playfield layers: base() below the ball, over() above it
+     5. Backglass (title and game-over screens)
+     6. DMD (128 x 32 dot-matrix display)
+   ===================================================================== */
+window.LCArt = (function () {
+'use strict';
+
+/* ---------- 1. Inks and helpers ---------- */
+const INK = {
+  key: '#100D18', cream: '#F3EAD6', silver: '#C9D3DC', red: '#B3245F', orange: '#8A4FBE', yellow: '#E9BE62',
+  blue: '#25356F', teal: '#219A9A', plum: '#2A1638'
+};
+const TAU = Math.PI * 2;
+const LABEL = '"Barlow Condensed", "Arial Narrow", sans-serif', TITLE = 'Federo, "Marcellus SC", Georgia, serif';
+
+function seeded(s) { return () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646; }
+function poly(g, pts, fill, lw, stroke) {
+  g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath();
+  if (fill) { g.fillStyle = fill; g.fill(); }
+  if (lw) { g.strokeStyle = stroke || INK.key; g.lineWidth = lw; g.lineJoin = 'round'; g.stroke(); }
+}
+function disc(g, x, y, r, fill, lw, stroke) {
+  g.beginPath(); g.arc(x, y, r, 0, TAU);
+  if (fill) { g.fillStyle = fill; g.fill(); }
+  if (lw) { g.strokeStyle = stroke || INK.key; g.lineWidth = lw; g.stroke(); }
+}
+function line(g, pts, color, w, ox, oy) {
+  g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p[0] + (ox || 0), p[1] + (oy || 0)) : g.moveTo(p[0] + (ox || 0), p[1] + (oy || 0))));
+  g.strokeStyle = color; g.lineWidth = w; g.lineCap = 'round'; g.lineJoin = 'round'; g.stroke();
+}
+function steel(g, x0, y0, x1, y1) {
+  const s = g.createLinearGradient(x0, y0, x1, y1);
+  [[0, '#F4F1EA'], [0.3, '#A9A8A6'], [0.5, '#5E5F63'], [0.62, '#D9D6CF'], [1, '#6B6A6B']].forEach((c) => s.addColorStop(c[0], c[1]));
+  return s;
+}
+function screw(g, x, y, r, a) {
+  disc(g, x + 1, y + 1.5, r, 'rgba(0,0,0,.45)'); disc(g, x, y, r, steel(g, x - r, y - r, x + r, y + r), 0.6);
+  const c = Math.cos(a || 0.6) * r * 0.65, s = Math.sin(a || 0.6) * r * 0.65; line(g, [[x - c, y - s], [x + c, y + s]], '#33302E', 1);
+}
+function label(g, text, x, y, size, color, align) {
+  g.font = '700 ' + size + 'px ' + LABEL; g.textAlign = align || 'center'; g.fillStyle = color; g.fillText(text, x, y);
+}
+
+/* ---------- 2. Painted motifs: light, brushwork, crystal, energy, figures ---------- */
+function bloom(g, x, y, r, color, a, mode) {
+  g.save(); g.globalCompositeOperation = mode || 'screen'; g.globalAlpha = a; const q = g.createRadialGradient(x, y, 0, x, y, r);
+  q.addColorStop(0, color); q.addColorStop(0.4, color + '77'); q.addColorStop(1, color + '00'); g.fillStyle = q; g.fillRect(x - r, y - r, r * 2, r * 2); g.restore();
+}
+const pick = (rnd, a) => a[Math.floor(rnd() * a.length)];
+// A whirl of brush strokes around a doorway of light. Ink changes with distance from the light.
+const RINGS = [['#F4FFFB', '#C9FBF0', '#9BF0E6'], ['#7FE6DE', '#4CCBCB', '#B7F5E4'], ['#2FA9B4', '#1F8C9C', '#58D0B8'], ['#1B6F86', '#17907E', '#2A6FA8'], ['#1A4F78', '#123F63', '#24508E', '#0F6A66'], ['#1A2C5C', '#2C2560', '#143250', '#3B2468']];
+function vortex(g, x, y, R, rnd, n) {
+  const b = g.createRadialGradient(x, y, 0, x, y, R);
+  [[0, '#F4FFFB'], [0.1, '#A9F2E8'], [0.24, '#3DB9BE'], [0.42, '#1C7488'], [0.65, '#173F68'], [1, '#1B1A44']].forEach((c) => b.addColorStop(c[0], c[1])); g.fillStyle = b; g.fillRect(x - R * 1.6, y - R * 1.6, R * 3.2, R * 3.2);
+  g.lineCap = 'round';
+  for (let i = 0; i < n; i++) {
+    const t = Math.pow(rnd(), 0.75), r0 = R * (0.05 + t * 1.05), a0 = rnd() * TAU, len = 0.25 + rnd() * 0.8, ink = pick(rnd, RINGS[Math.min(5, Math.floor(t * 6.2))]);
+    g.beginPath(); for (let k = 0; k <= 8; k++) { const a = a0 + len * k / 8, r = r0 * (1 + 0.1 * k / 8); g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r * 0.94); }
+    g.strokeStyle = ink; g.globalAlpha = 0.1 + rnd() * 0.32; g.lineWidth = (0.6 + rnd() * rnd() * 11) * (0.35 + t); g.stroke();
+  }
+  g.globalAlpha = 1; bloom(g, x, y, R * 0.42, '#E8FFFA', 0.95); bloom(g, x, y, R * 0.8, '#58D8D0', 0.35);
+}
+// Loose directional strokes that knock a flat wash back into paint
+function brush(g, x, y, w, h, inks, n, ang, rnd) {
+  g.save(); g.lineCap = 'round';
+  for (let i = 0; i < n; i++) { const px = x + rnd() * w, py = y + rnd() * h, l = 12 + rnd() * 46, a = ang + (rnd() - 0.5) * 0.5; g.strokeStyle = pick(rnd, inks); g.globalAlpha = 0.06 + rnd() * 0.2; g.lineWidth = 1 + rnd() * 9; g.beginPath(); g.moveTo(px, py); g.quadraticCurveTo(px + Math.cos(a) * l * 0.5 + rnd() * 6, py + Math.sin(a) * l * 0.5, px + Math.cos(a) * l, py + Math.sin(a) * l); g.stroke(); }
+  g.restore();
+}
+// Jewel glass: [lit face, body, shade, rim light]
+const CUTS = [['#BDF7EA', '#2FA79F', '#0D4A56', '#EFFFFA'], ['#E3C2F7', '#8550B4', '#351B5C', '#FBEBFF'], ['#B9F2C4', '#2E9A68', '#0C4636', '#F0FFE9'], ['#FFC6D6', '#C2417C', '#4F1440', '#FFF0F2'], ['#B7DDFF', '#3A78C2', '#152C62', '#F0F9FF']];
+// A tall cut-crystal tower. lit: -1 when the light is on its left, 1 when on its right.
+function spire(g, x, base, w, h, cut, lit) {
+  const c = CUTS[cut % 5], d = lit || 1, P = (a) => a.map((p) => [x + p[0] * w * d, base - p[1] * h]);
+  const face = (pts, top, bot) => { const q = g.createLinearGradient(0, base - h, 0, base); q.addColorStop(0, top); q.addColorStop(1, bot); poly(g, P(pts), q, 0.4, q); };
+  face([[-0.5, 0], [-0.46, 0.72], [-0.06, 1], [0.1, 0.7], [0.12, 0]], c[1], c[2]); face([[-0.5, 0], [-0.46, 0.72], [-0.06, 1], [-0.24, 0.66], [-0.24, 0]], c[2], c[2]);
+  face([[0.12, 0], [0.1, 0.7], [-0.06, 1], [0.42, 0.76], [0.5, 0]], c[0], c[1]);
+  g.save(); g.globalAlpha = 0.55; face([[0.12, 0.2], [0.1, 0.7], [0.27, 0.72], [0.22, 0.3]], '#FFFFFF', c[0]); g.restore();
+  g.save(); g.globalCompositeOperation = 'screen'; g.globalAlpha = 0.85; line(g, P([[-0.06, 1], [0.42, 0.76], [0.5, 0.1]]), c[3], Math.max(0.7, w * 0.035)); g.globalAlpha = 0.4; line(g, P([[-0.06, 1], [0.1, 0.7], [0.12, 0]]), c[3], 0.7); g.restore();
+  // tall lancet windows with somebody home
+  for (let i = 0; i < 3; i++) { const p = P([[-0.06, 0.58 - i * 0.16]])[0], a = Math.max(1, w * 0.05), b = h * 0.028; g.fillStyle = '#FFE7A6'; g.beginPath(); g.ellipse(p[0], p[1], a, b, 0, 0, TAU); g.fill(); }
+}
+function shard(g, x, y, l, w, a, cut) {
+  const c = CUTS[cut % 5]; g.save(); g.translate(x, y); g.rotate(a);
+  poly(g, [[-l, 0], [-l * 0.5, -w], [l * 0.6, -w * 0.8], [l, 0], [l * 0.45, w], [-l * 0.6, w * 0.8]], c[1]); poly(g, [[-l, 0], [-l * 0.5, -w], [l * 0.6, -w * 0.8], [l, 0], [0, -w * 0.12]], c[0]); poly(g, [[-l * 0.5, -w], [l * 0.6, -w * 0.8], [l * 0.2, -w * 0.35], [-l * 0.4, -w * 0.4]], '#FFFFFF');
+  poly(g, [[-l, 0], [0, -w * 0.12], [-l * 0.6, w * 0.8]], c[2]); g.restore();
+}
+// Raw energy: a crackling bolt that tapers from a to b and throws off forks
+function energy(g, a, b, bend, color, w, rnd, fork) {
+  const n = 16, dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy), pts = [];
+  for (let i = 0; i <= n; i++) { const t = i / n, k = Math.sin(t * Math.PI), o = bend * k * (1 - 0.6 * t) + Math.sin(t * 7) * bend * 0.22 + (i % n ? (rnd() - 0.5) * l * 0.075 : 0); pts.push([a[0] + dx * t - dy / l * o, a[1] + dy * t + dx / l * o]); }
+  g.save(); g.globalCompositeOperation = 'screen';
+  [[9, 0.07, color], [4.5, 0.2, color], [2, 0.75, color], [0.7, 1, '#FFF2FA']].forEach((q) => { g.globalAlpha = q[1]; for (let i = 0; i < n; i++) line(g, [pts[i], pts[i + 1]], q[2], Math.max(0.4, w * q[0] * (1 - 0.75 * i / n))); }); g.restore();
+  if (!fork) [4, 7, 10, 13].forEach((i) => { const p = pts[i], s = rnd() > 0.5 ? 1 : -1, m = l * (0.12 + rnd() * 0.16), t = Math.atan2(dy, dx) + s * (0.5 + rnd() * 0.5); energy(g, p, [p[0] + Math.cos(t) * m, p[1] + Math.sin(t) * m], m * 0.2, color, w * 0.5, rnd, true); });
+}
+function mist(g, x, y, w, h, color, n, rnd) {
+  g.save(); for (let i = 0; i < n; i++) { const px = x + rnd() * w, py = y + rnd() * h, r = 24 + rnd() * 44, q = g.createRadialGradient(0, 0, 0, 0, 0, r); q.addColorStop(0, color + '4A'); q.addColorStop(1, color + '00'); g.save(); g.translate(px, py); g.scale(1.9, 0.6); g.fillStyle = q; g.fillRect(-r, -r, r * 2, r * 2); g.restore(); } g.restore();
+}
+function sparks(g, x, y, w, h, n, rnd) { g.save(); g.globalCompositeOperation = 'screen'; for (let i = 0; i < n; i++) { const r = 0.4 + rnd() * rnd() * 1.8; disc(g, x + rnd() * w, y + rnd() * h, r, pick(rnd, ['#FFFFFF', '#BFFBF0', '#FFC9E6'])); } g.restore(); }
+// Caped travellers seen from behind, edges caught by the light in front of them. Feet at (x, y), about 100 units tall.
+function traveller(g, x, y, s, o) {
+  g.save(); g.translate(x, y); g.scale(s * (o.flip ? -1 : 1), s);
+  const f = (d, fill) => { const p = new Path2D(d); g.fillStyle = fill; g.fill(p); return p; }, rim = (d, a, w) => { g.save(); g.globalCompositeOperation = 'screen'; g.globalAlpha = a; g.strokeStyle = '#B5FFF4'; g.lineWidth = w || 1.3; g.lineCap = 'round'; g.stroke(new Path2D(d)); g.restore(); };
+  const cape = g.createLinearGradient(-20, 0, 24, 0); cape.addColorStop(0, o.dark); cape.addColorStop(0.55, o.cape); cape.addColorStop(1, o.dark);
+  f('M-9 0 L-8 -34 L-1 -34 L-2 0 L-10 2Z M3 0 L2 -34 L10 -34 L9 -1 L12 2 L3 2Z', '#0B0A14');
+  f('M-8 -76 C-26 -62 -40 -48 -66 -44 C-56 -36 -58 -30 -70 -20 C-48 -20 -30 -18 -14 -8 L6 -40Z', '#9C6B2C');           // wind-blown gold lining
+  f('M-8 -76 C-24 -62 -38 -50 -62 -46 C-46 -40 -34 -34 -20 -16 L2 -44Z', '#D9A44E');
+  f('M-6 -80 C-18 -72 -20 -44 -26 -12 C-14 -5 -2 -10 6 -6 C12 -4 18 -8 22 -11 C20 -40 18 -70 7 -80Z', cape);
+  g.save(); g.globalAlpha = 0.5; ['M-6 -70 C-12 -46 -14 -30 -16 -11', 'M1 -72 C0 -46 0 -28 1 -8', 'M7 -70 C11 -48 12 -30 14 -9'].forEach((d) => { g.strokeStyle = o.dark; g.lineWidth = 2.2; g.stroke(new Path2D(d)); }); g.restore();
+  if (o.arm) { f('M9 -73 C20 -76 28 -88 33 -99 L38 -96 C34 -82 24 -66 13 -62Z', o.cape); disc(g, 36, -100, 3.4, '#E7B48F'); }
+  f('M-11 -78 C-6 -84 7 -84 12 -78 C8 -73 -7 -73 -11 -78Z', o.dark);
+  if (o.long) { f('M1 -101 C-11 -102 -14 -88 -13 -78 C-20 -72 -30 -74 -40 -66 C-30 -66 -26 -62 -34 -54 C-20 -56 -12 -58 -5 -52 C4 -56 12 -66 11 -84 C12 -96 8 -101 1 -101Z', o.hair); ['M-2 -98 C-10 -88 -8 -76 -28 -64', 'M3 -99 C-4 -84 0 -72 -14 -58', 'M6 -96 C6 -82 4 -70 -4 -56'].forEach((d) => { g.strokeStyle = '#FFE9AE'; g.lineWidth = 1.1; g.stroke(new Path2D(d)); }); }
+  else { f('M-3 -84 L5 -84 L6 -75 L-4 -75Z', '#B98560'); f('M2 -102 C-7 -104 -14 -98 -13 -90 C-15 -88 -14 -84 -11 -83 C-10 -79 -6 -78 -3 -79 C0 -77 4 -77 6 -80 C10 -80 11 -84 11 -87 C14 -91 12 -99 7 -100 C6 -102 4 -103 2 -102Z', o.hair); g.save(); g.globalAlpha = 0.45; ['M0 -100 C-8 -97 -10 -91 -10 -85', 'M2 -100 C-3 -94 -4 -88 -3 -81', 'M5 -99 C5 -93 4 -87 3 -80'].forEach((d) => { g.strokeStyle = o.streak || '#F2C27A'; g.lineWidth = 1.2; g.lineCap = 'round'; g.stroke(new Path2D(d)); }); g.restore(); }
+  rim(o.long ? 'M2 -101 C10 -101 12 -92 11 -80' : 'M4 -100 C11 -98 12 -88 9 -81', 0.95, 1.6); rim('M11 -77 C18 -66 20 -40 22 -12', 0.85, 1.5); rim('M-10 -76 C-24 -62 -38 -51 -61 -46', 0.6);
+  if (o.arm) { rim('M12 -74 C22 -78 29 -88 34 -98', 0.9); }
+  g.restore(); if (o.arm) { const hx = x + 37 * s * (o.flip ? -1 : 1), hy = y - 106 * s; bloom(g, hx, hy, 46 * s, '#FFE9B8', 1); bloom(g, hx, hy, 14 * s, '#FFFFFF', 1); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, l = (i % 2 ? 14 : 30) * s; g.save(); g.globalCompositeOperation = 'screen'; line(g, [[hx, hy], [hx + Math.cos(a) * l, hy + Math.sin(a) * l]], '#FFF3CE', 1); g.restore(); } }
+}
+
+/* ---------- 3. Lamp inserts ---------- */
+const HUES = { red: ['#6E1B17', '#FF5A41'], orange: ['#7A3C12', '#FF9F38'], yellow: ['#86661A', '#FFE066'], green: ['#1C5145', '#5FF0B4'], blue: ['#1B3E68', '#6CC4FF'], white: ['#857D6D', '#FFF6DC'] };
+const INSERTS = [
+  { id: 'leap', x: 141, y: 446, r: 13, hue: 'yellow', text: 'LEAP' }, { id: 'ability', x: 163, y: 412, r: 13, hue: 'green', text: 'ABILITY' },
+  { id: 'foxfire', x: 200, y: 398, r: 13, hue: 'orange', text: 'FOXFIRE' }, { id: 'neverseen', x: 237, y: 412, r: 13, hue: 'red', text: 'NEVER', text2: 'SEEN', big: 7.6 },
+  { id: 'alicorn', x: 259, y: 446, r: 13, hue: 'blue', text: 'ALICORN' },
+  { id: 'keeper', x: 200, y: 464, r: 27, hue: 'red', star: true, text: 'KEEPER' },
+  { id: 'x2', x: 152, y: 548, r: 10, hue: 'white', text: '2X', big: 11 }, { id: 'x3', x: 184, y: 556, r: 10, hue: 'yellow', text: '3X', big: 11 },
+  { id: 'x4', x: 216, y: 556, r: 10, hue: 'orange', text: '4X', big: 11 }, { id: 'x5', x: 248, y: 548, r: 10, hue: 'red', text: '5X', big: 11 },
+  { id: 'again', x: 200, y: 626, r: 16, hue: 'yellow', text: 'SHOOT', text2: 'AGAIN', big: 8 },
+  { id: 'rampL', x: 38, y: 514, r: 13, hue: 'green', arrow: -0.18 }, { id: 'rampR', x: 325, y: 514, r: 13, hue: 'green', arrow: 0.18 },
+  { id: 'swan', x: 88, y: 246, r: 11, hue: 'white', arrow: -0.95 }, { id: 'tower', x: 293, y: 275, r: 11, hue: 'orange', arrow: 0.5 }
+];
+function insertPath(g, q, k) {
+  const r = q.r + k; g.beginPath();
+  if (q.star) for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, d = i % 2 ? r * 0.56 : r; g.lineTo(q.x + Math.cos(a) * d, q.y + Math.sin(a) * d); }
+  else if (q.arrow !== undefined) [[0, -1.25], [0.85, 0.05], [0.4, 0.05], [0.4, 1], [-0.4, 1], [-0.4, 0.05], [-0.85, 0.05]].forEach((p) => { const c = Math.cos(q.arrow), s = Math.sin(q.arrow); g.lineTo(q.x + (p[0] * c - p[1] * s) * r, q.y + (p[0] * s + p[1] * c) * r); });
+  else g.arc(q.x, q.y, r, 0, TAU);
+  g.closePath();
+}
+// level 0 = bulb off, 1 = fully lit
+function insert(g, q, level) {
+  const h = HUES[q.hue];
+  insertPath(g, q, 2.4); g.fillStyle = INK.key; g.fill();
+  insertPath(g, q, 1); g.fillStyle = INK.silver; g.fill();
+  insertPath(g, q, -0.6); g.fillStyle = h[0]; g.fill();
+  if (level > 0.02) {
+    const b = g.createRadialGradient(q.x, q.y, 1, q.x, q.y, q.r * 1.15); b.addColorStop(0, '#FFFDF0'); b.addColorStop(0.45, h[1]); b.addColorStop(1, h[1]);
+    g.save(); g.globalAlpha = level; insertPath(g, q, -0.6); g.fillStyle = b; g.fill(); g.restore();
+  }
+  g.save(); insertPath(g, q, -0.6); g.clip(); g.strokeStyle = 'rgba(255,255,255,.17)'; g.lineWidth = 1;       // moulded ribs in the lens
+  for (let i = 3; i < q.r * 1.3; i += 3.2) { g.beginPath(); g.arc(q.x, q.y, i, 0, TAU); g.stroke(); }
+  g.fillStyle = 'rgba(255,255,255,.2)'; g.beginPath(); g.ellipse(q.x - q.r * 0.3, q.y - q.r * 0.5, q.r * 0.5, q.r * 0.22, -0.5, 0, TAU); g.fill(); g.restore();
+  if (q.text) {
+    const c = level > 0.5 ? INK.key : INK.cream, z = q.big || (q.star ? 9 : 7.6);
+    if (q.text2) { label(g, q.text, q.x, q.y - 0.5, z, c); label(g, q.text2, q.x, q.y + z - 0.5, z, c); }
+    else label(g, q.text, q.x, q.y + z * 0.36, z, c);
+  }
+}
+
+/* ---------- 4. Playfield ---------- */
+const W = 400, H = 760;
+function wood(g, x, y, w, h, tone, rnd) {
+  g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.fillStyle = tone; g.fillRect(x, y, w, h);
+  for (let i = 0; i < w * 0.9; i++) {
+    const px = x + rnd() * w, b = rnd() * 4 - 2; g.strokeStyle = rnd() > 0.35 ? 'rgba(84,40,12,' + (0.08 + rnd() * 0.18) + ')' : 'rgba(255,226,170,.14)'; g.lineWidth = 0.4 + rnd();
+    g.beginPath(); g.moveTo(px, y); g.bezierCurveTo(px + b, y + h * 0.3, px - b, y + h * 0.7, px + b, y + h); g.stroke();
+  }
+  g.restore();
+}
+function rampPoints(rp) {
+  const pts = [], n = 44;
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, u = 1 - t, dx = 2 * u * (rp.p1.x - rp.ex) + 2 * t * (rp.p2.x - rp.p1.x), dy = 2 * u * (rp.p1.y - rp.ey) + 2 * t * (rp.p2.y - rp.p1.y), l = Math.hypot(dx, dy) || 1;
+    pts.push({ x: u * u * rp.ex + 2 * u * t * rp.p1.x + t * t * rp.p2.x, y: u * u * rp.ey + 2 * u * t * rp.p1.y + t * t * rp.p2.y - 12 * t, nx: -dy / l, ny: dx / l });
+  }
+  return pts;
+}
+const side = (pts, d, ox, oy) => pts.map((p) => [p.x + p.nx * d + (ox || 0), p.y + p.ny * d + (oy || 0)]);
+
+function base(g, T) {
+  const rnd = seeded(4711), A = T.arch;
+  // --- printed sheet ---
+  g.save(); g.beginPath(); g.moveTo(8, H); g.lineTo(8, A.cy); g.arc(A.cx, A.cy, A.r, Math.PI, TAU); g.lineTo(392, H); g.closePath(); g.clip();
+  vortex(g, 200, 464, 330, rnd, 1300);
+  // the sky burns crimson and violet at the far end, embers streaming down from it
+  const sky = g.createLinearGradient(0, 0, 0, 360); sky.addColorStop(0, '#3A1040'); sky.addColorStop(0.3, '#7A1E55'); sky.addColorStop(0.62, 'rgba(84,34,110,.75)'); sky.addColorStop(1, 'rgba(30,40,90,0)'); g.fillStyle = sky; g.fillRect(0, 0, W, 360);
+  brush(g, -20, 0, 420, 250, ['#D9466A', '#F07A5A', '#8E2C78', '#4A1B66', '#B02E6A', '#FFB07A'], 420, 2.2, rnd);
+  bloom(g, 300, 60, 170, '#FF8A5E', 0.55); bloom(g, 200, 256, 120, '#FF9FD0', 0.5); bloom(g, 60, 150, 120, '#7A4BE0', 0.5);
+  for (let i = 0; i < 46; i++) { const x = rnd() * 390, y = rnd() * 300, l = 3 + rnd() * 10; g.globalAlpha = 0.35 + rnd() * 0.5; line(g, [[x, y], [x - l * 0.6, y + l * 0.85]], pick(rnd, ['#FFD9B0', '#FFF3E4', '#FF9D7A']), 0.7 + rnd() * 1.6); } g.globalAlpha = 1;
+  if (T.backdrop) { g.globalAlpha = 0.6; g.drawImage(T.backdrop, 0, 0, W, H); g.globalAlpha = 1; }
+  // crystal burst under the pop bumpers
+  for (let i = 0; i < 15; i++) { const a = i / 15 * TAU + 0.2, d = 62 + (i % 3) * 9; shard(g, 200 + Math.cos(a) * d * 1.12, 258 + Math.sin(a) * d * 0.92, 19 + (i % 4) * 4, 5.5, a, [1, 3, 4, 1, 0][i % 5]); }
+  bloom(g, 200, 258, 74, '#FFE4F4', 0.8);
+  // energy looping out of the doorway
+  energy(g, [130, 420], [44, 290], 26, '#FF4FA8', 1.5, rnd); energy(g, [270, 420], [340, 300], -24, '#FF4FA8', 1.4, rnd); energy(g, [130, 510], [30, 545], 14, '#6FE9FF', 1.2, rnd); energy(g, [270, 510], [345, 548], -14, '#6FE9FF', 1.2, rnd);
+  // the crystal city on both banks, melting into mist
+  mist(g, 0, 520, 380, 60, '#8FE9DF', 12, rnd);
+  [[96, 668, 30, 176, 0], [54, 650, 25, 150, 1], [126, 684, 21, 122, 4], [28, 636, 20, 112, 2], [76, 676, 20, 112, 3], [108, 690, 16, 78, 2]].forEach((q) => { spire(g, q[0], q[1], q[2], q[3], q[4], 1); spire(g, 372 - q[0], q[1], q[2], q[3] * 0.95, q[4] + 2, -1); });
+  mist(g, 0, 640, 380, 40, '#4FB9BE', 16, rnd); sparks(g, 10, 20, 360, 640, 150, rnd);
+  // engraved silver seal that carries the mode lamps
+  g.beginPath(); g.arc(200, 464, 91, 0, TAU); g.arc(200, 464, 43, 0, TAU, true); g.fillStyle = 'rgba(16,12,34,.8)'; g.fill();
+  [[91, 4], [84, 0.9], [48, 0.9], [43, 3]].forEach((q) => { disc(g, 200, 464, q[0], null, q[1] + 1.6, INK.key); disc(g, 200, 464, q[0], null, q[1], steel(g, 110, 374, 290, 554)); });
+  for (let i = 0; i < 9; i++) { const a = 0.36 + i * 0.303, x = 200 + Math.cos(a) * 66, y = 464 + Math.sin(a) * 66; g.save(); g.translate(x, y); g.rotate(a + Math.PI / 2); g.strokeStyle = 'rgba(201,211,220,.75)'; g.lineWidth = 1; g.beginPath(); g.moveTo(-8, 4); g.bezierCurveTo(-8, -9, 6, -8, 4, 1); g.bezierCurveTo(3, 6, -3, 4, -1, 0); g.stroke(); g.restore(); }
+  // printed captions beside each ability target
+  T.orbs.forEach((o) => {
+    const left = o.x < 200, w = o.name.length * 4.6 + 12, x = left ? o.x + 17 : o.x - 17 - w;
+    poly(g, [[x, o.y - 8], [x + w, o.y - 8], [x + w, o.y + 5], [x, o.y + 5]], INK.cream, 1.4); label(g, o.name, x + w / 2, o.y + 2.2, 10, INK.key);
+  });
+  [['BLACK SWAN', 45, 249], ['FOXFIRE', 339, 253]].forEach((c) => { const w = c[0].length * 4.3 + 9; poly(g, [[c[1] - w / 2, c[2] - 7], [c[1] + w / 2, c[2] - 7], [c[1] + w / 2, c[2] + 5], [c[1] - w / 2, c[2] + 5]], INK.cream, 1.3); label(g, c[0], c[1], c[2] + 2.4, 9.4, INK.key); });
+  INSERTS.forEach((q) => insert(g, q, 0));
+  // warm general illumination from bulbs hidden under the plastics
+  g.globalCompositeOperation = 'soft-light';
+  [[60, 600, 130], [310, 600, 130], [200, 256, 130], [60, 200, 90], [330, 200, 100], [200, 90, 140], [40, 400, 80], [330, 400, 80]].forEach((q) => { const l = g.createRadialGradient(q[0], q[1], 0, q[0], q[1], q[2]); l.addColorStop(0, 'rgba(255,226,160,.75)'); l.addColorStop(1, 'rgba(255,226,160,0)'); g.fillStyle = l; g.fillRect(q[0] - q[2], q[1] - q[2], q[2] * 2, q[2] * 2); });
+  g.globalCompositeOperation = 'source-over';
+  // scuffs from a few thousand games, clear-coated over
+  for (let i = 0; i < 60; i++) { const x = 60 + rnd() * 270, y = 330 + rnd() * 320, a = -1.57 + (rnd() - 0.5) * 0.9, l = 5 + rnd() * 20; line(g, [[x, y], [x + Math.cos(a) * l, y + Math.sin(a) * l]], 'rgba(255,245,220,' + (0.03 + rnd() * 0.07) + ')', 0.7); }
+  g.restore();
+
+  // --- shooter lane: bare maple with a routed ball groove ---
+  wood(g, 362, 240, 30, H - 240, '#C98F4E', rnd);
+  const gr = g.createLinearGradient(364, 0, 390, 0); gr.addColorStop(0, 'rgba(50,22,6,.65)'); gr.addColorStop(0.35, 'rgba(50,22,6,.12)'); gr.addColorStop(0.62, 'rgba(255,235,190,.3)'); gr.addColorStop(1, 'rgba(50,22,6,.5)'); g.fillStyle = gr; g.fillRect(362, 240, 30, H - 240);
+  // --- corners above the arch: black panels with a printed star field, and flasher domes ---
+  g.save(); g.beginPath(); g.moveTo(0, 0); g.lineTo(W, 0); g.lineTo(W, A.cy); g.lineTo(392, A.cy); g.arc(A.cx, A.cy, A.r, 0, Math.PI, true); g.lineTo(0, A.cy); g.closePath(); g.fillStyle = '#150F22'; g.fill(); g.clip();
+  [0, 1].forEach((i) => { for (let k = 0; k < 6; k++) shard(g, i ? 392 - k * 17 : 8 + k * 17, 96 - k * 17, 20, 6, i ? 2.2 : 0.95, k + i); for (let k = 0; k < 4; k++) disc(g, i ? 370 : 30, 44, 22 + k * 4, null, 0.8, 'rgba(201,211,220,.5)'); }); g.restore();
+  T.flashers.forEach((f) => { disc(g, f.x + 2, f.y + 4, 17, 'rgba(0,0,0,.5)'); disc(g, f.x, f.y, 17, steel(g, f.x - 17, f.y - 17, f.x + 17, f.y + 17), 1); const d = g.createRadialGradient(f.x - 5, f.y - 6, 1, f.x, f.y, 14); d.addColorStop(0, '#F08A72'); d.addColorStop(0.3, '#B32A20'); d.addColorStop(1, '#4C0D0B'); disc(g, f.x, f.y, 13.5, d, 1); });
+  // --- wooden side rails and steel ball guides ---
+  wood(g, 0, A.cy - 6, 7, H, '#8A5427', rnd); wood(g, 393, A.cy - 6, 7, H, '#8A5427', rnd);
+  const arch = []; for (let i = 0; i <= 60; i++) { const a = Math.PI + Math.PI * i / 60; arch.push([A.cx + A.r * Math.cos(a), A.cy + A.r * Math.sin(a)]); }
+  [arch.concat([[392, 706]]), [[8, 200], [8, 570]], [[362, 250], [362, 706], [392, 706]]].forEach((p) => {
+    line(g, p, 'rgba(0,0,0,.42)', 8, 4, 7); line(g, p, INK.key, 7.5); line(g, p, '#77756F', 5.4); line(g, p, '#C9C5BB', 3.4, -0.4, -0.5); line(g, p, '#FFFDF5', 1.1, -0.9, -1);
+  });
+  for (let i = 5; i < 60; i += 10) { const a = Math.PI + Math.PI * i / 60; screw(g, A.cx + (A.r + 8) * Math.cos(a), A.cy + (A.r + 8) * Math.sin(a), 3, i); }
+
+  // --- slingshot plastics: printed, edge-lit, screwed down ---
+  [1, -1].forEach((d) => {
+    const X = (x) => (d > 0 ? x : 370 - x), Q = (p) => p.map((c) => [X(c[0]), c[1]]), plastic = Q([[12, 586], [104, 663], [100, 678], [62, 684], [12, 662]]);
+    poly(g, Q([[8, 572], [118, 664], [118, 700], [8, 700]]), '#0E0B0A');
+    g.save(); g.translate(3, 6); poly(g, plastic, 'rgba(0,0,0,.6)'); g.restore(); poly(g, plastic, INK.red, 3.4);
+    g.save(); poly(g, plastic, INK.red); g.clip();
+    vortex(g, X(16), 672, 110, seeded(d > 0 ? 31 : 57), 260); g.globalAlpha = 0.45; g.fillStyle = '#5B1C6B'; g.fillRect(X(60) - 60, 570, 120, 130); g.globalAlpha = 1; brush(g, X(60) - 50, 590, 100, 90, ['#D9466A', '#8E2C78', '#FFB07A'], 40, 0.7, seeded(8));
+    spire(g, X(27), 692, 16, 72, 0, -d); spire(g, X(44), 692, 14, 52, 3, -d); spire(g, X(60), 694, 12, 36, 4, -d); g.restore();
+    poly(g, plastic, null, 1.5, 'rgba(255,240,205,.85)'); g.globalAlpha = 0.16; poly(g, Q([[12, 588], [34, 606], [12, 640]]), '#fff'); g.globalAlpha = 1;
+    screw(g, X(18), 600, 3.4, 0.4); screw(g, X(93), 666, 3.4, 1.2); screw(g, X(19), 655, 3.4, 2);
+    // white rubber stretched over the two posts
+    const rub = Q([[9, 571], [117, 661]]); line(g, rub, 'rgba(0,0,0,.45)', 8, 3, 7); line(g, rub, INK.key, 8.4); line(g, rub, '#D8D2C4', 6.4); line(g, rub, '#FFFEF8', 2.4, 0, -1.2);
+    const p = [X(10), 572]; disc(g, p[0], p[1], 8, '#EFEBDF', 1.2); disc(g, p[0], p[1], 5, INK.yellow, 0.8); screw(g, p[0], p[1], 2.2, 0.9);
+  });
+  // --- drain and apron ---
+  const dr = g.createLinearGradient(0, 690, 0, 740); dr.addColorStop(0, 'rgba(0,0,0,0)'); dr.addColorStop(1, '#000'); g.fillStyle = dr; g.fillRect(110, 690, 180, 70);
+  [1, -1].forEach((d) => {
+    const X = (x) => (d > 0 ? x : 370 - x + (x > 110 ? 30 * (x - 110) / 64 : 0)), Q = (p) => p.map((c) => [X(c[0]), c[1]]), ap = Q([[0, 676], [70, 692], [140, 712], [172, 736], [176, H], [0, H]]);
+    g.save(); g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = 10; poly(g, ap, INK.plum); g.restore(); const af = g.createLinearGradient(0, 676, 0, H); af.addColorStop(0, '#4A2560'); af.addColorStop(1, '#170C24'); poly(g, ap, af, 2.4);
+    line(g, Q([[2, 680], [70, 695.5], [139, 715], [169, 738]]), INK.silver, 1.6);
+    g.save(); g.translate(d > 0 ? 62 : 300, 731); g.rotate(d * 0.12); g.fillStyle = 'rgba(0,0,0,.4)'; g.fillRect(-46, -14, 95, 38); g.fillStyle = INK.cream; g.fillRect(-47, -16, 94, 37); g.strokeStyle = INK.key; g.lineWidth = 0.8; g.strokeRect(-47, -16, 94, 37); g.strokeStyle = INK.red; g.strokeRect(-45, -14, 90, 33);
+    if (d > 0) { label(g, 'INSTRUCTIONS', 0, -5, 8.5, INK.red); ['LIGHT 5 CRYSTALS FOR LIGHT LEAP', 'LOCK 3 BALLS FOR MULTIBALL', 'FINISH ALL 5 LAMPS FOR KEEPER'].forEach((t, i) => label(g, t, 0, 2.5 + i * 6.5, 6.2, INK.key)); }
+    else { label(g, '3 BALLS PER GAME', 0, -4, 9, INK.red); label(g, 'JACKPOT 8,000', 0, 5.5, 8, INK.key); label(g, 'KEEPER 50,000', 0, 14, 8, INK.key); }
+    g.restore();
+  });
+  // ramp shadows on the playfield
+  T.ramps.forEach((rp) => { const p = rampPoints(rp).slice(0, 44); line(g, side(p, 7, 9, 17), 'rgba(0,0,0,.32)', 2.6); line(g, side(p, -7, 9, 17), 'rgba(0,0,0,.32)', 2.6); });
+}
+
+// Hardware that hangs above the ball: ramp mouths, steel wireforms, glass glare.
+function over(g, T) {
+  T.ramps.forEach((rp, idx) => {
+    const p = rampPoints(rp), cut = 5, m = p.slice(0, cut + 1), L = side(m, 13), R = side(m, -13), hue = idx ? INK.red : INK.teal;
+    // clear plastic entry ramp with a printed arrow and a steel flap
+    g.globalAlpha = 0.5; poly(g, L.concat(R.slice().reverse()), hue); g.globalAlpha = 1;
+    { const a = p[1], b = p[4]; poly(g, [[a.x + a.nx * 7, a.y + a.ny * 7], [b.x, b.y], [a.x - a.nx * 7, a.y - a.ny * 7]], INK.cream, 1.2); }
+    [L, R].forEach((e) => { line(g, e, INK.key, 4.4); line(g, e, '#CFE3DD', 2.6); line(g, e, '#fff', 0.9, -0.6, -0.6); });
+    const f = p[0]; poly(g, [[f.x - 13, f.y - 3], [f.x + 13, f.y - 3], [f.x + 15, f.y + 11], [f.x - 15, f.y + 11]], steel(g, f.x - 15, f.y, f.x + 15, f.y + 11), 1.2); screw(g, f.x - 9, f.y + 1.5, 2, 0.4); screw(g, f.x + 9, f.y + 1.5, 2, 1.4);
+    // wireform: two rails on welded hoops
+    const w = p.slice(cut); for (let i = 0; i < w.length; i += 4) { const q = w[i], a = [q.x + q.nx * 8.5, q.y + q.ny * 8.5], b = [q.x - q.nx * 8.5, q.y - q.ny * 8.5]; line(g, [a, b], INK.key, 3.4, 0, 2); line(g, [a, b], '#9C9A95', 1.8, 0, 2); }
+    [8.5, -8.5].forEach((d) => { const e = side(w, d); line(g, e, INK.key, 4.6); line(g, e, '#8D8B87', 3); line(g, e, '#F6F3EA', 1.3, -0.5, -0.6); });
+  });
+  // playfield glass: two hard-edged streaks of room light
+  g.fillStyle = 'rgba(255,250,235,.035)'; poly(g, [[0, 330], [0, 210], [260, 0], [330, 0]], g.fillStyle); poly(g, [[0, 372], [0, 350], [370, 0], [390, 0]], g.fillStyle);
+}
+
+/* ---------- 5. Backglass ---------- */
+// Engraved capitals: dark halo, bevelled edge, brushed-metal face with a bright horizon
+function lettering(g, text, x, y, size, metal, gap) {
+  g.save(); g.font = size + 'px ' + TITLE; g.textAlign = 'center'; g.lineJoin = 'round'; if ('letterSpacing' in g) g.letterSpacing = (gap || 0) + 'px';
+  g.shadowColor = 'rgba(8,6,24,.95)'; g.shadowBlur = size * 0.4; g.strokeStyle = '#0B0818'; g.lineWidth = size * 0.17; g.strokeText(text, x, y + size * 0.03); g.strokeText(text, x, y + size * 0.03); g.shadowBlur = 0; g.shadowColor = 'transparent';
+  g.strokeStyle = metal[3]; g.lineWidth = size * 0.085; g.strokeText(text, x, y + size * 0.012); g.strokeStyle = metal[0]; g.lineWidth = size * 0.05; g.strokeText(text, x - size * 0.008, y - size * 0.012);
+  const f = g.createLinearGradient(0, y - size * 0.72, 0, y); f.addColorStop(0, metal[0]); f.addColorStop(0.42, metal[1]); f.addColorStop(0.52, metal[2]); f.addColorStop(0.62, metal[0]); f.addColorStop(1, metal[1]); g.fillStyle = f; g.fillText(text, x, y); g.restore();
+}
+const SILVER = ['#FFFFFF', '#B4C6D6', '#5D7088', '#1D2940'], GOLD = ['#FFF6CF', '#F2C25C', '#A8691F', '#3B1D0C'];
+// Always composed on a 400-wide sheet; h is whatever height the glass has.
+function backglass(g, h) {
+  const rnd = seeded(2024), cy = h * 0.56, k = Math.max(0.62, Math.min(1.15, h / 560)), b = h + 8;
+  vortex(g, 200, cy, 330, rnd, 1700);
+  // crimson and violet weather rolling in from the top corners
+  const sky = g.createLinearGradient(0, 0, 0, h * 0.5); sky.addColorStop(0, 'rgba(58,16,70,.95)'); sky.addColorStop(0.45, 'rgba(110,30,96,.6)'); sky.addColorStop(1, 'rgba(40,40,110,0)'); g.fillStyle = sky; g.fillRect(0, 0, 400, h * 0.5);
+  brush(g, -30, -10, 460, h * 0.3, ['#D9466A', '#F07A5A', '#8E2C78', '#4A1B66', '#7C2A8C', '#2B2C78'], 330, 2.4, rnd); bloom(g, 370, 20, 190, '#FF8A5E', 0.7); bloom(g, 20, 60, 170, '#7446D8', 0.55);
+  [[52, 0.36, 24, -0.6, 1], [348, 0.4, 26, 0.7, 3], [96, 0.47, 15, 0.4, 4], [316, 0.52, 14, -0.9, 0], [24, 0.5, 13, 1.1, 0], [380, 0.27, 18, -0.4, 4], [128, 0.4, 9, 1.4, 3], [274, 0.42, 9, 0.2, 1]].forEach((q) => shard(g, q[0], h * q[1], q[2], q[2] * 0.27, q[3], q[4]));
+  // far city, pale and small, then the near towers
+  g.globalAlpha = 0.5; [[118, 24, 150, 0], [142, 16, 104, 4], [282, 24, 156, 1], [258, 16, 108, 0]].forEach((q) => spire(g, q[0], b, q[1], q[2] * k, q[3], q[0] < 200 ? 1 : -1)); g.globalAlpha = 1; mist(g, 40, cy + 40 * k, 320, 70 * k, '#8FF0E4', 14, rnd);
+  [[34, 50, 268, 1], [82, 40, 214, 0], [8, 40, 200, 3], [112, 26, 126, 4], [58, 26, 140, 2], [368, 52, 282, 4], [320, 40, 218, 2], [396, 36, 200, 0], [290, 26, 130, 3], [344, 26, 146, 1]].forEach((q) => spire(g, q[0], b, q[1], q[2] * k, q[3], q[0] < 200 ? 1 : -1));
+  energy(g, [178, cy - 14], [-12, cy - 120 * k], 46, '#FF4FA8', 2.3, rnd); energy(g, [222, cy - 16], [412, cy - 132 * k], -50, '#FF4FA8', 2.3, rnd);
+  mist(g, 0, b - 80 * k, 400, 60 * k, '#3FA7B4', 20, rnd);
+  sparks(g, 0, 0, 400, h, 170, rnd);
+  // the ledge, and three travellers in front of the light
+  const lg = g.createLinearGradient(0, b - 60 * k, 0, b); lg.addColorStop(0, '#2B3A5E'); lg.addColorStop(1, '#0C0A1C'); g.fillStyle = lg; const y = (v) => b - v * k; const ledge = [[60, 0], [84, 22], [112, 30], [134, 42], [170, 40], [204, 47], [240, 41], [268, 43], [296, 27], [322, 20], [346, 0]].map((q) => [q[0], y(q[1])]); poly(g, ledge, lg);
+  g.save(); g.globalCompositeOperation = 'screen'; g.globalAlpha = 0.8; line(g, ledge.slice(1, -1), '#8FF6EA', 1.6); g.restore(); brush(g, 90, y(24), 200, 30 * k, ['#0C0A1C', '#1D3350', '#33557A'], 40, 1.2, seeded(5));
+  traveller(g, 134, y(40), 1.42 * k, { cape: '#23407E', dark: '#0C1430', hair: '#C98A3E' }); traveller(g, 278, y(36), 1.46 * k, { cape: '#1D5B4C', dark: '#081F1E', hair: '#2F1C16', streak: '#8A5A3C' });
+  traveller(g, 200, y(38), 1.28 * k, { cape: '#8C1F55', dark: '#300B2A', hair: '#EDBE62', long: true, arm: true });
+  const v = g.createRadialGradient(200, cy, 150, 200, cy, Math.max(330, h * 0.62)); v.addColorStop(0, 'rgba(8,5,20,0)'); v.addColorStop(1, 'rgba(8,5,20,.6)'); g.fillStyle = v; g.fillRect(0, 0, 400, h);
+}
+function backglassTitle(g, h) {
+  const z = Math.min(1, h / 480), y = h > 480 ? 74 : 56; lettering(g, 'LOST CITIES', 200, y, 64 * z, SILVER, 1); lettering(g, 'PINBALL', 200, y + 46 * z, 38 * z, GOLD, 7);
+}
+
+/* ---------- 6. Dot-matrix display ---------- */
+const FONT = {};
+(' :0000000000|!:00005F0000|\':0004030000|+:08083E0808|,:0050300000|-:0808080808|.:0060600000|/:2010080402|0:3E4141413E|1:00427F4000|2:4261514946|3:2141454B31|4:1814127F10|5:2745454539|6:3C4A494930|7:0171090503|8:3649494936|9:064949291E|' +
+ 'A:7E1111117E|B:7F49494936|C:3E41414122|D:7F4141221C|E:7F49494941|F:7F09090901|G:3E4149497A|H:7F0808087F|I:00417F4100|J:2040413F01|K:7F08142241|L:7F40404040|M:7F020C027F|N:7F0408107F|O:3E4141413E|P:7F09090906|Q:3E4151215E|R:7F09192946|S:4649494931|T:01017F0101|U:3F4040403F|V:1F2040201F|W:3F4038403F|X:6314081463|Y:0708700807|Z:6151494543')
+  .split('|').forEach((e) => { FONT[e[0]] = e.slice(2).match(/../g).map((x) => parseInt(x, 16)); });
+function makeDmd(canvas) {
+  const w = 128, h = 32, buf = new Uint8Array(w * h), shown = new Uint8Array(w * h).fill(9), g = canvas.getContext('2d'); let px = 0, dots = [];
+  function size(cssW) {
+    const n = Math.max(2, Math.round(cssW * Math.min(3, window.devicePixelRatio || 1) / w)); if (n === px) return; px = n;
+    canvas.width = w * n; canvas.height = h * n; shown.fill(9);
+    dots = ['#2B1509', '#8A3D0C', '#FF8A1E'].map((c, i) => { const d = document.createElement('canvas'); d.width = d.height = n; const q = d.getContext('2d'); q.fillStyle = i === 2 ? '#4A1D06' : '#120904'; q.fillRect(0, 0, n, n); q.fillStyle = c; q.beginPath(); q.arc(n / 2, n / 2, n * 0.43, 0, TAU); q.fill(); if (i === 2) { q.fillStyle = '#FFC46B'; q.beginPath(); q.arc(n / 2, n / 2, n * 0.2, 0, TAU); q.fill(); } return d; });
+  }
+  const api = {
+    size, clear() { buf.fill(0); },
+    dot(x, y, v) { if (x >= 0 && y >= 0 && x < w && y < h) buf[y * w + x] = v; },
+    width: (t, sx) => t.length * 6 * sx - sx,
+    // sx, sy: whole-dot scaling. align: 0 left, 1 centre, 2 right
+    text(t, x, y, sx, sy, align, v) {
+      t = String(t).toUpperCase(); const tw = api.width(t, sx); x = Math.round(align === 1 ? x - tw / 2 : align === 2 ? x - tw : x);
+      for (const ch of t) { const f = FONT[ch] || FONT[' ']; for (let c = 0; c < 5; c++) for (let r = 0; r < 7; r++) if (f[c] >> r & 1) for (let i = 0; i < sx; i++) for (let j = 0; j < sy; j++) api.dot(x + c * sx + i, y + r * sy + j, v || 2); x += 6 * sx; }
+    },
+    wrap(t, n) { const out = ['']; t.split(' ').forEach((s) => { const i = out.length - 1; if ((out[i] + ' ' + s).trim().length <= n) out[i] = (out[i] + ' ' + s).trim(); else out.push(s); }); return out; },
+    invert() { for (let i = 0; i < buf.length; i++) buf[i] = buf[i] ? 0 : 2; },
+    flush() { for (let i = 0; i < buf.length; i++) if (buf[i] !== shown[i]) { shown[i] = buf[i]; g.drawImage(dots[buf[i]], (i % w) * px, (i / w | 0) * px); } }   // repaint only the dots that changed
+  };
+  return api;
+}
+
+return { INK, INSERTS, LABEL, base, over, insert, backglass, backglassTitle, makeDmd, poly, disc, line, steel, screw, label, spire, HUES };
+})();

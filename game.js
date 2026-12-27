@@ -10,7 +10,7 @@
      4. Audio (Web Audio, generated)
      5. Game rules (scoring, modes, multiball, wizard)
      6. Physics (fixed timestep, sub-stepping, flippers)
-     7. Rendering (static background + dynamic layer + effects)
+     7. Rendering (moving hardware, lamps, display; printed art is in art.js)
      8. Input, screens, HUD, main loop
    ===================================================================== */
 (function () {
@@ -20,7 +20,7 @@
    1. CONFIG: tweak the feel and the scoring here
    =================================================================== */
 const CONFIG = {
-  palette: { indigo: '#1E2360', teal: '#5FD3C6', gold: '#E8C66A', violet: '#9B78E0', silver: '#DDE2F0', ink: '#0B0D26' },
+  palette: { teal: '#7FE0CF', gold: '#FFD25A', violet: '#FF8A5C', silver: '#F7E9C8' },
 
   table: { width: 400, height: 760, pixelRatioCap: 3 },
 
@@ -72,7 +72,7 @@ const CONFIG = {
     multiballBalls: 3
   },
 
-  fx: { shake: 1, flash: 1, particles: 1, maxParticles: 320 }
+  fx: { shake: 1, flash: 1, particles: 0.5, maxParticles: 160 }
 };
 
 /* ===================================================================
@@ -86,7 +86,7 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 const TAU = Math.PI * 2;
-const BUMPER_COLORS = [PAL.teal, PAL.violet, PAL.gold, '#F59BCB', PAL.silver];
+const BUMPER_COLORS = ['#17877F', '#B3245F', '#6B3FA8'];
 const MODE_KEYS = ['leap', 'ability', 'foxfire', 'neverseen', 'alicorn'];
 const MODE_NAMES = { leap: 'Light Leap', ability: 'Abilities', foxfire: 'Foxfire', neverseen: 'Neverseen', alicorn: 'Alicorn' };
 
@@ -134,7 +134,7 @@ const ARCH = { cx: 200, cy: 200, r: 192 };
   addSeg(362, 570, 282, 662, { kick: CONFIG.sling.kick, minImpact: CONFIG.sling.minImpact, sling: true, e: 0.35 }); // right guide / slingshot
 })();
 
-const bumpers = [[150, 236], [250, 236], [200, 296]].map((p, i) => ({ x: p[0], y: p[1], r: CONFIG.bumper.radius, flash: 0, ci: i, ring: 0 }));
+const bumpers = [[150, 236], [250, 236], [200, 296]].map((p, i) => ({ x: p[0], y: p[1], r: CONFIG.bumper.radius, flash: 0, ci: i }));
 const crystals = [120, 160, 200, 240, 280].map((x, i) => ({ x, y: 98, r: 10, lit: false, flash: 0, note: i, cd: 0 }));
 const ORB_DEFS = [
   { x: 62, y: 330, name: 'TELEPATH', ch: 'T' }, { x: 62, y: 392, name: 'EMPATH', ch: 'E' },
@@ -155,7 +155,7 @@ const SHOTS = {                                       // where each hurry-up sho
 };
 const flippers = ['left', 'right'].map((side, i) => {
   const c = CONFIG.flipper;
-  return { x: c[side].x, y: c[side].y, s: i === 0 ? 1 : -1, a: c.restAngle, omega: 0, len: c.length, press: false, glow: 0 };
+  return { x: c[side].x, y: c[side].y, s: i === 0 ? 1 : -1, a: c.restAngle, omega: 0, len: c.length, press: false };
 });
 
 /* ===================================================================
@@ -292,7 +292,7 @@ function callout(text, sub, color, syl) {
 function addScore(base, x, y, noMult, color) {
   const pts = Math.round(base * (noMult ? 1 : G.mult));
   G.score += pts;
-  if (x !== undefined && pts >= 100) popup(x, y, '+' + fmt(pts), color);
+  if (x !== undefined && pts >= 500) popup(x, y, '+' + fmt(pts), color);
   return pts;
 }
 
@@ -576,9 +576,9 @@ function stepBall(b, dt) {
   for (let i = 0; i < bumpers.length; i++) {
     const bm = bumpers[i];
     if (collideCircle(b, bm.x, bm.y, bm.r, 0.8, CONFIG.bumper.kick, CONFIG.bumper.minOut)) {
-      bm.flash = 1; bm.ring = 1; bm.ci = (bm.ci + 1) % BUMPER_COLORS.length;
+      bm.flash = 1;
       addScore(SC.bumper * (G.alicornT > 0 ? 2 : 1) * (G.wizardT > 0 ? 3 : 1), bm.x, bm.y - bm.r - 4, false, BUMPER_COLORS[bm.ci]);
-      burst(b.x, b.y, BUMPER_COLORS[bm.ci], 8, 220); burst(bm.x, bm.y - bm.r * 0.6, '#fff', 4, 70, 1);
+      burst(b.x, b.y, '#FFE9A8', 5, 180);
       SFX.bumper(); vibrate(12); shake(0.12);
       G.bumperHits++;
       if (G.bumperHits >= MD.bumperHitsForNeverseen) startNeverseen();
@@ -660,11 +660,14 @@ function updateRules(dt) {
 const canvas = $('table'), vctx = canvas.getContext('2d');                 // visible canvas: receives the perspective warp
 const scene = document.createElement('canvas'), ctx = scene.getContext('2d');   // flat top-down render
 const PERSP = { top: 0.8 };   // far end of the table is 80% as wide as the near end (2.5D tilt)
-let bg = null, pxScale = 1, cssK = 1;
+const ART = window.LCArt, INK = ART.INK, dmd = ART.makeDmd($('dmd'));
+const flashers = [{ x: 30, y: 44 }, { x: 370, y: 44 }];
+const lampLevel = {};         // current brightness of every playfield insert
+let bg = null, overlay = null, walls = null, pxScale = 1, cssK = 1;
 const glowCache = {}, userImg = {};
 
 // Optional artwork: drop PNG/JPG files into assets/ and they load automatically.
-['backdrop.png', 'backdrop.jpg', 'ball.png', 'crystal.png'].forEach((f) => {
+['backdrop.png', 'backdrop.jpg', 'ball.png'].forEach((f) => {
   const im = new Image(); im.onload = () => { userImg[f.replace(/\.\w+$/, '')] = im; buildBackground(); }; im.src = 'assets/' + f;
 });
 
@@ -674,345 +677,172 @@ function glowSprite(color) {
   const rg = g.createRadialGradient(32, 32, 0, 32, 32, 32); rg.addColorStop(0, color); rg.addColorStop(0.35, color + '88'); rg.addColorStop(1, color + '00');
   g.fillStyle = rg; g.fillRect(0, 0, 64, 64); return (glowCache[color] = c);
 }
-function glow(x, y, r, color, a) { ctx.globalAlpha = a; ctx.drawImage(glowSprite(color), x - r, y - r, r * 2, r * 2); }
+function glow(x, y, r, color, a) { ctx.globalAlpha = clamp(a, 0, 1); ctx.drawImage(glowSprite(color), x - r, y - r, r * 2, r * 2); ctx.globalAlpha = 1; }
 let ballSprite = null;
 function makeBallSprite() {
-  const s = 64, c = document.createElement('canvas'); c.width = c.height = s; const g = c.getContext('2d');
-  if (userImg.ball) { g.save(); g.beginPath(); g.arc(32, 32, 31, 0, TAU); g.clip(); g.drawImage(userImg.ball, 0, 0, s, s); g.restore(); return c; }
-  // mirror-chrome: bright sky on top, dark horizon band, teal bounce light below
-  const base = g.createRadialGradient(24, 20, 3, 32, 32, 31); base.addColorStop(0, '#ffffff'); base.addColorStop(0.35, '#dfe4f2'); base.addColorStop(0.7, '#7b84a2'); base.addColorStop(1, '#1d2140');
-  g.fillStyle = base; g.beginPath(); g.arc(32, 32, 31, 0, TAU); g.fill();
-  g.save(); g.beginPath(); g.arc(32, 32, 31, 0, TAU); g.clip();
-  const hz = g.createLinearGradient(0, 28, 0, 46); hz.addColorStop(0, 'rgba(10,12,38,0)'); hz.addColorStop(0.5, 'rgba(10,12,38,0.75)'); hz.addColorStop(1, 'rgba(95,211,198,0.55)');
-  g.fillStyle = hz; g.fillRect(0, 28, s, 36); g.restore();
-  g.fillStyle = 'rgba(255,255,255,0.95)'; g.beginPath(); g.ellipse(22, 17, 7, 4, -0.5, 0, TAU); g.fill();
-  g.strokeStyle = 'rgba(221,226,240,0.6)'; g.lineWidth = 1.5; g.beginPath(); g.arc(32, 32, 30.5, 0, TAU); g.stroke();
+  const s = 96, c = document.createElement('canvas'); c.width = c.height = s; const g = c.getContext('2d');
+  g.beginPath(); g.arc(48, 48, 46, 0, TAU); g.clip();
+  if (userImg.ball) { g.drawImage(userImg.ball, 0, 0, s, s); return c; }
+  // polished steel: bright room above, a dark horizon, the printed playfield reflected below
+  const base = g.createLinearGradient(0, 0, 0, s); [[0, '#8E9096'], [0.2, '#FFFFFF'], [0.44, '#C5C7CA'], [0.5, '#2A2A2E'], [0.6, '#55514E'], [0.8, '#B98C5E'], [1, '#3A2A22']].forEach((q) => base.addColorStop(q[0], q[1]));
+  g.fillStyle = base; g.fillRect(0, 0, s, s);
+  g.fillStyle = 'rgba(29,69,133,.55)'; g.beginPath(); g.ellipse(48, 70, 34, 12, 0, 0, TAU); g.fill();
+  const rim = g.createRadialGradient(42, 40, 20, 48, 48, 46); rim.addColorStop(0, 'rgba(0,0,0,0)'); rim.addColorStop(0.75, 'rgba(0,0,0,.08)'); rim.addColorStop(1, 'rgba(0,0,0,.8)'); g.fillStyle = rim; g.fillRect(0, 0, s, s);
+  g.fillStyle = '#fff'; g.beginPath(); g.ellipse(34, 25, 11, 6, -0.5, 0, TAU); g.fill();
   return c;
 }
 
-// Pseudo-random that is stable between rebuilds
-function seeded(seed) { let s = seed; return () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646; }
-
-function pathCrystalTower(g, x, base, w, h, col, edge) {
-  g.fillStyle = col; g.beginPath(); g.moveTo(x - w / 2, base); g.lineTo(x - w / 2, base - h * 0.78); g.lineTo(x, base - h); g.lineTo(x + w / 2, base - h * 0.78); g.lineTo(x + w / 2, base); g.closePath(); g.fill();
-  g.fillStyle = edge; g.beginPath(); g.moveTo(x, base - h); g.lineTo(x + w / 2, base - h * 0.78); g.lineTo(x + w / 2, base); g.lineTo(x, base); g.closePath(); g.fill();
-}
-
-// Everything that never moves is painted once into an offscreen canvas.
+// Everything that never moves is painted once: bg goes under the ball, overlay above it, walls outside the table.
+function layer(paint) { const c = document.createElement('canvas'); c.width = canvas.width; c.height = canvas.height; const g = c.getContext('2d'); g.setTransform(pxScale, 0, 0, pxScale, 0, 0); paint(g); return c; }
 function buildBackground() {
-  bg = document.createElement('canvas'); bg.width = canvas.width; bg.height = canvas.height;
-  const g = bg.getContext('2d'); g.setTransform(pxScale, 0, 0, pxScale, 0, 0);
-  const rnd = seeded(12345);
-  // sky + table surface
-  const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#080A22'); sky.addColorStop(0.45, '#0F1442'); sky.addColorStop(1, PAL.indigo);
-  g.fillStyle = sky; g.fillRect(0, 0, W, H);
-  if (userImg.backdrop) { g.globalAlpha = 0.4; g.drawImage(userImg.backdrop, 0, 0, W, H); g.globalAlpha = 1; }
-  // stars
-  for (let i = 0; i < 90; i++) { const x = rnd() * W, y = rnd() * H * 0.8, r = rnd() * 1.3 + 0.3; g.fillStyle = 'rgba(221,226,240,' + (0.3 + rnd() * 0.6) + ')'; g.fillRect(x, y, r, r); }
-  // aurora (soft stacked bands)
-  [[PAL.teal, 90, 0.16], [PAL.violet, 130, 0.14], [PAL.teal, 60, 0.1]].forEach((a, i) => {
-    const gr = g.createLinearGradient(0, a[1] - 60, 0, a[1] + 80); gr.addColorStop(0, a[0] + '00'); gr.addColorStop(0.5, a[0] + Math.round(a[2] * 255).toString(16).padStart(2, '0')); gr.addColorStop(1, a[0] + '00');
-    g.fillStyle = gr; g.beginPath(); g.moveTo(0, a[1] + 40);
-    for (let x = 0; x <= W; x += 20) g.lineTo(x, a[1] + Math.sin(x * 0.02 + i * 2) * 28 + Math.sin(x * 0.05 + i) * 10);
-    g.lineTo(W, a[1] + 140); g.lineTo(0, a[1] + 140); g.closePath(); g.fill();
+  if (!canvas.width) return;
+  const T = { arch: ARCH, orbs, flashers, ramps: [ramps.rampL, ramps.rampR], backdrop: userImg.backdrop };
+  bg = layer((g) => ART.base(g, T)); overlay = layer((g) => ART.over(g, T));
+  walls = layer((g) => [0, 1].forEach((i) => {                               // inside of the cabinet, seen past the edge of the playfield
+    const X = (x) => (i ? W - x : x), e = W * (1 - PERSP.top) / 2;
+    const w = g.createLinearGradient(X(0), 0, X(e), 0); w.addColorStop(0, '#2E1A40'); w.addColorStop(0.7, '#170D24'); w.addColorStop(1, '#0C0705');
+    ART.poly(g, [[X(0), 0], [X(e), 0], [X(0), H]], w); ART.line(g, [[X(e - 3), 0], [X(-3), H]], '#15110F', 6); ART.line(g, [[X(e - 3.5), 0], [X(-3.5), H]], '#C9C5BB', 2.6);
+  }));
+  ballSprite = makeBallSprite(); INSERT_KEYS.forEach((k) => (lampLevel[k] = 0)); paintGlass();
+}
+const INSERT_KEYS = ART.INSERTS.map((q) => q.id);
+// The backglass sits behind the title and game-over panels.
+function paintGlass() {
+  ['glassTitle', 'glassOver'].forEach((id) => {
+    const c = $(id), w = c.clientWidth, h = c.clientHeight; if (!w || !h) return;
+    const d = Math.min(window.devicePixelRatio || 1, 2), k = w / 400; c.width = w * d; c.height = h * d;
+    const g = c.getContext('2d'); g.setTransform(k * d, 0, 0, k * d, 0, 0); ART.backglass(g, h / k); if (id === 'glassTitle') ART.backglassTitle(g, h / k);
   });
-  // skyline of crystal towers (lower half, behind the action)
-  const base = 700;
-  for (let layer = 0; layer < 2; layer++) {
-    for (let x = 14; x < W - 10; x += 26 + rnd() * 20) {
-      const h = (layer ? 90 : 140) + rnd() * 120, w = 18 + rnd() * 16;
-      pathCrystalTower(g, x, base, w, h, layer ? 'rgba(46,60,140,0.35)' : 'rgba(95,211,198,0.14)', layer ? 'rgba(30,35,96,0.5)' : 'rgba(155,120,224,0.16)');
-      for (let k = 0; k < 4; k++) if (rnd() > 0.5) { g.fillStyle = 'rgba(232,198,106,0.55)'; g.fillRect(x - w / 4 + rnd() * w / 2, base - h * 0.7 + k * 20 * rnd() + 6, 2, 3); }
-    }
-  }
-  // low fog that melts the skyline into the table, then a soft vignette for depth
-  const fog = g.createLinearGradient(0, 520, 0, 720); fog.addColorStop(0, 'rgba(30,35,96,0)'); fog.addColorStop(1, 'rgba(30,35,96,0.85)');
-  g.fillStyle = fog; g.fillRect(0, 520, W, 220);
-  const vig = g.createRadialGradient(200, 400, 120, 200, 400, 460); vig.addColorStop(0, 'rgba(0,0,0,0)'); vig.addColorStop(1, 'rgba(3,4,16,0.6)');
-  g.fillStyle = vig; g.fillRect(0, 0, W, H);
-  // crescent moon glow behind the title
-  const mg = g.createRadialGradient(200, 40, 2, 200, 40, 70); mg.addColorStop(0, 'rgba(255,243,214,0.35)'); mg.addColorStop(1, 'rgba(255,243,214,0)');
-  g.fillStyle = mg; g.fillRect(100, 0, 200, 110);
-  // compass-rose rings in the middle of the playfield
-  g.strokeStyle = 'rgba(232,198,106,0.13)'; g.lineWidth = 1.2;
-  [60, 92, 128].forEach((r) => { g.beginPath(); g.arc(200, 470, r, 0, TAU); g.stroke(); });
-  g.beginPath(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; g.moveTo(200, 470); g.lineTo(200 + Math.cos(a) * 140, 470 + Math.sin(a) * 140); } g.stroke();
-  // pools of coloured light under the pop bumpers, a faceted decal, and distance haze
-  bumpers.forEach((bm, i) => { const pg = g.createRadialGradient(bm.x, bm.y, 4, bm.x, bm.y, 74); pg.addColorStop(0, BUMPER_COLORS[i] + '42'); pg.addColorStop(1, BUMPER_COLORS[i] + '00'); g.fillStyle = pg; g.fillRect(bm.x - 74, bm.y - 74, 148, 148); });
-  g.save(); g.translate(200, 470);
-  for (let i = 0; i < 8; i++) { const an = i * Math.PI / 4; g.fillStyle = i % 2 ? 'rgba(95,211,198,0.07)' : 'rgba(155,120,224,0.08)'; g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(an - 0.2) * 66, Math.sin(an - 0.2) * 66); g.lineTo(Math.cos(an) * 130, Math.sin(an) * 130); g.lineTo(Math.cos(an + 0.2) * 66, Math.sin(an + 0.2) * 66); g.closePath(); g.fill(); g.strokeStyle = 'rgba(232,198,106,0.2)'; g.lineWidth = 1; g.stroke(); }
-  g.restore();
-  const haze = g.createLinearGradient(0, 0, 0, 380); haze.addColorStop(0, 'rgba(4,5,20,0.4)'); haze.addColorStop(1, 'rgba(4,5,20,0)'); g.fillStyle = haze; g.fillRect(0, 0, W, 380);
+}
 
-  // light-leap ramps: raised glass decks with rails, a cast shadow and an arched mouth
-  Object.keys(ramps).forEach((k) => {
-    const rp = ramps[k], pts = [], n = 36;
-    for (let i = 0; i <= n; i++) {
-      const t = i / n, u = 1 - t, x = u * u * rp.ex + 2 * u * t * rp.p1.x + t * t * rp.p2.x, y = u * u * rp.ey + 2 * u * t * rp.p1.y + t * t * rp.p2.y - 12 * t;   // deck rises 12px toward the exit
-      const dx = 2 * u * (rp.p1.x - rp.ex) + 2 * t * (rp.p2.x - rp.p1.x), dy = 2 * u * (rp.p1.y - rp.ey) + 2 * t * (rp.p2.y - rp.p1.y), l = Math.hypot(dx, dy) || 1;
-      pts.push([x, y, -dy / l, dx / l, 10 - 3 * t]);
-    }
-    const edge = (sg, ox, oy) => pts.map((p) => [p[0] + p[2] * p[4] * sg + ox, p[1] + p[3] * p[4] * sg + oy]);
-    const poly = (A, B) => { g.beginPath(); A.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); B.slice().reverse().forEach((p) => g.lineTo(p[0], p[1])); g.closePath(); };
-    poly(edge(1, 10, 15), edge(-1, 10, 15)); g.fillStyle = 'rgba(0,0,0,0.3)'; g.fill();                       // cast shadow on the playfield
-    const L = edge(1, 0, 0), Rr = edge(-1, 0, 0);
-    poly(L, Rr); const dg = g.createLinearGradient(rp.ex, rp.ey, rp.p2.x, rp.p2.y); dg.addColorStop(0, 'rgba(95,211,198,0.10)'); dg.addColorStop(1, 'rgba(184,242,234,0.30)'); g.fillStyle = dg; g.fill();
-    [L, Rr].forEach((E) => {
-      g.lineCap = 'round'; g.lineJoin = 'round';
-      g.beginPath(); E.forEach((p, i) => (i ? g.lineTo(p[0], p[1] + 4) : g.moveTo(p[0], p[1] + 4))); g.strokeStyle = '#124A6B'; g.lineWidth = 3.5; g.stroke();          // rail side face
-      g.beginPath(); E.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.strokeStyle = '#CFF7F1'; g.lineWidth = 2.4; g.stroke();                  // rail top
-    });
-    for (let i = 3; i < n; i += 4) { g.strokeStyle = 'rgba(184,242,234,0.2)'; g.lineWidth = 1; g.beginPath(); g.moveTo(L[i][0], L[i][1]); g.lineTo(Rr[i][0], Rr[i][1]); g.stroke(); }  // deck ribs
-    // arched mouth with two gold posts
-    g.fillStyle = 'rgba(95,211,198,0.35)'; g.beginPath(); g.arc(rp.ex, rp.ey, rp.r - 2, 0, TAU); g.fill();
-    g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 4; g.beginPath(); g.arc(rp.ex + 5, rp.ey + 8, rp.r + 2, Math.PI, TAU); g.stroke();
-    g.strokeStyle = '#7A5A14'; g.lineWidth = 5; g.beginPath(); g.arc(rp.ex, rp.ey + 3, rp.r + 2, Math.PI, TAU); g.stroke();
-    g.strokeStyle = PAL.gold; g.lineWidth = 3.5; g.beginPath(); g.arc(rp.ex, rp.ey, rp.r + 2, Math.PI, TAU); g.stroke();
-    [-1, 1].forEach((sg) => { const pg = g.createRadialGradient(rp.ex + sg * (rp.r + 2) - 1, rp.ey - 2, 1, rp.ex + sg * (rp.r + 2), rp.ey, 5); pg.addColorStop(0, '#FFF1C2'); pg.addColorStop(1, '#8A6A1C'); g.fillStyle = pg; g.beginPath(); g.arc(rp.ex + sg * (rp.r + 2), rp.ey, 4.5, 0, TAU); g.fill(); });
+/* ----- dynamic hardware. Light comes from the upper left, so shadows fall down and right ----- */
+function castShadow(x, y, rx, ry, a) { ctx.fillStyle = 'rgba(0,0,0,' + (a || 0.38) + ')'; ctx.beginPath(); ctx.ellipse(x + 5, y + 8, rx, ry, 0, 0, TAU); ctx.fill(); }
+const blink = (hz, ph) => (R.reduced ? 1 : Math.sin(G.time * hz * TAU + (ph || 0)) > 0 ? 1 : 0);
+
+// What each lamp in the playfield should be doing right now
+function lampTarget(id, i) {
+  if (G.beam > 0.01 || G.wizardT > 0) return R.reduced ? 1 : (Math.floor(G.time * 12) + i) % 3 === 0 ? 1 : 0.1;       // light show: a chase around the table
+  if (G.phase === 'title' || G.phase === 'over') return Math.floor(G.time * 3 + i) % 4 === 0 ? 1 : 0;
+  if (id in G.modes) return G.modes[id] ? 1 : (id === 'neverseen' && G.nev) || (id === 'alicorn' && G.alicornT > 0) || (id === 'foxfire' && G.locked > 0) ? blink(2) : 0;
+  if (id[0] === 'x') return G.mult >= +id[1] ? 1 : 0;
+  if (id === 'again') return G.saveT > 0 ? blink(G.saveT < 2 ? 5 : 2) : 0;
+  if (id === 'keeper') return 0;
+  if (G.nev) return G.nev.lit.indexOf(id) >= 0 ? blink(5) : 0;
+  return id === 'swan' ? 0.5 : id === 'tower' ? (G.locked ? blink(1.5) : 0.8) : G.multiball ? blink(4) : blink(1, i);
+}
+function drawInserts(dt) {
+  ART.INSERTS.forEach((q, i) => {
+    const t = lampTarget(q.id, i), v = lampLevel[q.id] = lerp(lampLevel[q.id] || 0, t, Math.min(1, dt * 16));      // filament bulbs warm up and fade
+    if (v < 0.02) return; ART.insert(ctx, q, v);
+    ctx.globalCompositeOperation = 'lighter'; glow(q.x, q.y, q.r * 2.3, ART.HUES[q.hue][1], v * 0.38); ctx.globalCompositeOperation = 'source-over';
   });
-
-  // walls: raised chrome rails with a cast shadow, a dark side face, a lit top and a gold inlay
-  g.lineCap = 'round'; g.lineJoin = 'round';
-  const wallsPath = () => { g.beginPath(); segs.forEach((sg) => { if (sg.sling || sg.gate) return; g.moveTo(sg.ax, sg.ay); g.lineTo(sg.bx, sg.by); }); };
-  const strokeWalls = (color, w, ox, oy) => { wallsPath(); g.strokeStyle = color; g.lineWidth = w; g.save(); g.translate(ox, oy); g.stroke(); g.restore(); };
-  strokeWalls('rgba(0,0,0,0.4)', 13, 5, 9);
-  g.shadowColor = PAL.teal; g.shadowBlur = 14; strokeWalls('#0E2E52', 11, 0, 4); g.shadowBlur = 0;
-  const rail = g.createLinearGradient(0, 0, W, 0); rail.addColorStop(0, '#D8FBF6'); rail.addColorStop(0.5, '#5FD3C6'); rail.addColorStop(1, '#2E8F86');
-  strokeWalls(rail, 8.5, 0, 0); strokeWalls('rgba(255,255,255,0.85)', 1.6, -1.8, -1.8); strokeWalls('rgba(232,198,106,0.9)', 1, 0, 0);
-  // slingshot guides: gold rubber bands
-  const strokeSeg = (sg, ox, oy, color, w) => { g.strokeStyle = color; g.lineWidth = w; g.beginPath(); g.moveTo(sg.ax + ox, sg.ay + oy); g.lineTo(sg.bx + ox, sg.by + oy); g.stroke(); };
-  segs.filter((sg) => sg.sling).forEach((sg) => { strokeSeg(sg, 5, 9, 'rgba(0,0,0,0.4)', 12); strokeSeg(sg, 0, 4, '#6B4A0F', 10); strokeSeg(sg, 0, 0, PAL.gold, 8); strokeSeg(sg, -1, -1.5, 'rgba(255,248,220,0.9)', 1.8); });
-  // gold posts at the guide tops
-  [[8, 570], [362, 570]].forEach((p) => { g.fillStyle = 'rgba(0,0,0,0.4)'; g.beginPath(); g.ellipse(p[0] + 5, p[1] + 8, 8, 5, 0, 0, TAU); g.fill(); const pg = g.createRadialGradient(p[0] - 2, p[1] - 3, 1, p[0], p[1], 8); pg.addColorStop(0, '#FFF7DA'); pg.addColorStop(1, '#8A6A1C'); g.fillStyle = pg; g.beginPath(); g.arc(p[0], p[1], 7, 0, TAU); g.fill(); });
-  // gold rivets (little gems) on the arch
-  for (let i = 4; i < 48; i += 4) { const a = Math.PI + Math.PI * i / 48; g.fillStyle = PAL.gold; g.beginPath(); g.arc(ARCH.cx + (ARCH.r + 6) * Math.cos(a), ARCH.cy + (ARCH.r + 6) * Math.sin(a), 1.8, 0, TAU); g.fill(); }
-  // launch lane chevrons
-  g.strokeStyle = 'rgba(95,211,198,0.35)'; g.lineWidth = 2;
-  for (let y = 640; y > 300; y -= 46) { g.beginPath(); g.moveTo(369, y); g.lineTo(377, y - 8); g.lineTo(385, y); g.stroke(); }
-  // title
-  g.textAlign = 'center'; g.fillStyle = 'rgba(232,198,106,0.55)'; g.font = '700 15px Cinzel, Georgia, serif';
-  g.fillText('LOST CITIES', 200, 60);
-  g.fillStyle = 'rgba(221,226,240,0.35)'; g.font = '600 9px Cinzel, Georgia, serif'; g.fillText('P I N B A L L', 200, 74);
-  // under-flipper apron
-  const ap = g.createLinearGradient(0, 570, 0, H); ap.addColorStop(0, 'rgba(8,10,34,0.9)'); ap.addColorStop(1, '#05061A');
-  g.fillStyle = ap; g.beginPath(); g.moveTo(110, 664); g.lineTo(174, 700); g.lineTo(174, H); g.lineTo(0, H); g.lineTo(0, 570); g.lineTo(8, 570); g.closePath(); g.fill();
-  g.fillStyle = ap; g.beginPath(); g.moveTo(290, 660); g.lineTo(226, 700); g.lineTo(226, H); g.lineTo(362, H); g.lineTo(362, 570); g.closePath(); g.fill();
-  // drain ornament: gold diamond and fine arcs
-  g.strokeStyle = 'rgba(232,198,106,0.5)'; g.lineWidth = 1;
-  g.beginPath(); g.moveTo(200, 716); g.lineTo(212, 732); g.lineTo(200, 748); g.lineTo(188, 732); g.closePath(); g.stroke();
-  g.beginPath(); g.arc(200, 790, 70, Math.PI * 1.15, Math.PI * 1.85); g.stroke();
-  // inlane rivet lights along the guides
-  [[8, 570, 118, 662], [362, 570, 282, 662]].forEach((q) => { for (let i = 1; i < 6; i++) { const t = i / 6; g.fillStyle = 'rgba(95,211,198,0.75)'; g.beginPath(); g.arc(lerp(q[0], q[2], t) + (q[0] < 100 ? 7 : -7), lerp(q[1], q[3], t) + 9, 1.6, 0, TAU); g.fill(); } });
-  ballSprite = makeBallSprite();
 }
-
-/* ----- dynamic drawing ----- */
-/* ----- 2.5D helpers: light comes from the upper left, so shadows fall down and right ----- */
-function castShadow(x, y, rx, ry, a) { ctx.fillStyle = 'rgba(0,0,0,' + (a || 0.38) + ')'; ctx.beginPath(); ctx.ellipse(x + 6, y + 9, rx, ry, 0, 0, TAU); ctx.fill(); }
-function metalGrad(x0, x1, light, mid, dark) { const gr = ctx.createLinearGradient(x0, 0, x1, 0); gr.addColorStop(0, light); gr.addColorStop(0.5, mid); gr.addColorStop(1, dark); return gr; }
-function drawCrystal(c, hue) {                      // a gem set in a gold collar, standing up from the table
-  const lit = c.lit || G.wizardT > 0;
-  castShadow(c.x, c.y + 6, 12, 5, 0.42);
-  ctx.fillStyle = '#10153F'; ctx.beginPath(); ctx.ellipse(c.x, c.y + 14, 13, 5.5, 0, 0, TAU); ctx.fill();
-  ctx.fillStyle = metalGrad(c.x - 13, c.x + 13, '#FFF1C2', '#C9A24A', '#6E5418'); ctx.beginPath(); ctx.ellipse(c.x, c.y + 12, 12, 4.5, 0, 0, TAU); ctx.fill();
-  ctx.save(); ctx.translate(0, -6); drawGem(c, hue); ctx.restore();
-  if (lit) {
-    const sp = 0.5 + 0.5 * Math.sin(G.time * 5 + c.note * 1.7), k = 3 + 4 * sp;
-    ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = 'rgba(255,255,255,' + (0.35 + 0.5 * sp) + ')'; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(c.x + 7 - k, c.y - 16); ctx.lineTo(c.x + 7 + k, c.y - 16); ctx.moveTo(c.x + 7, c.y - 16 - k); ctx.lineTo(c.x + 7, c.y - 16 + k); ctx.stroke(); ctx.globalCompositeOperation = 'source-over';
-  }
+function drawCrystal(c) {                           // moulded gem on a steel post, a bulb inside
+  const lit = c.lit || G.wizardT > 0, s = 11, x = c.x, y = c.y - 4, P = (a) => a.map((p) => [x + p[0] * s, y + p[1] * s]);
+  castShadow(c.x, c.y + 6, 11, 6, 0.45);
+  ART.disc(ctx, c.x, c.y + 8, 9, ART.steel(ctx, c.x - 9, c.y, c.x + 9, c.y + 14), 1.2);
+  if (lit) glow(x, y, 32 + c.flash * 14, '#FFD75E', 0.65);
+  const q = lit ? ['#FFFBE0', '#FFE27A', '#F2A92E'] : ['#6FB9B4', '#2C817F', '#15494F'];
+  ART.poly(ctx, P([[0, -1.35], [0.9, -0.35], [0.9, 0.45], [0, 1.25], [-0.9, 0.45], [-0.9, -0.35]]), q[1]);
+  ART.poly(ctx, P([[0, -1.35], [0.4, -0.3], [-0.4, -0.3], [-0.9, -0.35]]), q[0]); ART.poly(ctx, P([[0.4, -0.3], [0.9, -0.35], [0.9, 0.45], [0, 1.25], [0.4, 0.4]]), q[2]);
+  ART.poly(ctx, P([[-0.4, -0.3], [0.4, -0.3], [0.4, 0.4], [-0.4, 0.4]]), lit ? '#FFFFF4' : '#3F9A96');
+  ART.poly(ctx, P([[0, -1.35], [0.9, -0.35], [0.9, 0.45], [0, 1.25], [-0.9, 0.45], [-0.9, -0.35]]), null, 1.8);
+  if (c.flash > 0.05) glow(x, y, 26, '#FFFFFF', c.flash);
 }
-function drawGem(c, hue) {
-  const s = 11, lit = c.lit || G.wizardT > 0, fl = c.flash;
-  let main = '#2A3278', hi = '#4756B8', lo = '#1B2160';
-  if (lit) { main = PAL.gold; hi = '#FFF1C2'; lo = '#B78E2C'; }
-  if (G.wizardT > 0) { main = 'hsl(' + hue + ',85%,62%)'; hi = '#fff'; lo = 'hsl(' + ((hue + 40) % 360) + ',70%,40%)'; }
-  if (G.dark > 0.3 && !lit) { main = '#3A2C78'; hi = '#6A52B8'; lo = '#1E1650'; }
-  if (lit) glow(c.x, c.y, 34 + fl * 12, G.wizardT > 0 ? '#FFFFFF' : PAL.gold, 0.55 + 0.25 * Math.sin(G.time * 6 + c.note));
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = main; ctx.beginPath(); ctx.moveTo(c.x, c.y - s * 1.35); ctx.lineTo(c.x + s * 0.85, c.y - s * 0.3); ctx.lineTo(c.x + s * 0.85, c.y + s * 0.45); ctx.lineTo(c.x, c.y + s * 1.25); ctx.lineTo(c.x - s * 0.85, c.y + s * 0.45); ctx.lineTo(c.x - s * 0.85, c.y - s * 0.3); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = hi; ctx.beginPath(); ctx.moveTo(c.x, c.y - s * 1.35); ctx.lineTo(c.x + s * 0.85, c.y - s * 0.3); ctx.lineTo(c.x, c.y - s * 0.1); ctx.lineTo(c.x - s * 0.85, c.y - s * 0.3); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = lo; ctx.beginPath(); ctx.moveTo(c.x, c.y - s * 0.1); ctx.lineTo(c.x + s * 0.85, c.y - s * 0.3); ctx.lineTo(c.x + s * 0.85, c.y + s * 0.45); ctx.lineTo(c.x, c.y + s * 1.25); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = 'rgba(221,226,240,0.75)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(c.x, c.y - s * 1.35); ctx.lineTo(c.x + s * 0.85, c.y - s * 0.3); ctx.lineTo(c.x + s * 0.85, c.y + s * 0.45); ctx.lineTo(c.x, c.y + s * 1.25); ctx.lineTo(c.x - s * 0.85, c.y + s * 0.45); ctx.lineTo(c.x - s * 0.85, c.y - s * 0.3); ctx.closePath(); ctx.stroke();
-  if (fl > 0.05) { ctx.fillStyle = 'rgba(255,255,255,' + fl * 0.8 + ')'; ctx.beginPath(); ctx.arc(c.x, c.y, s * (1 + (1 - fl)), 0, TAU); ctx.fill(); }
+function drawBumper(b, i) {                         // pop bumper: skirt, steel ring that slams down on a hit, printed cap
+  const col = BUMPER_COLORS[b.ci], r = b.r, ty = b.y - 9, hit = b.flash, on = 0.35 + 0.65 * Math.max(hit, G.dark > 0.3 ? 0 : 0.35);
+  castShadow(b.x, b.y, r + 5, r + 1, 0.5);
+  ART.disc(ctx, b.x, b.y, r + 2, '#EFE6CF', 1.6); ART.disc(ctx, b.x, b.y, r - 3, '#C9BB9C', 1);
+  const ry = b.y - 5 + hit * 5; ctx.beginPath(); ctx.arc(b.x, ry, r, 0, TAU); ctx.strokeStyle = INK.key; ctx.lineWidth = 5; ctx.stroke(); ctx.strokeStyle = ART.steel(ctx, b.x - r, ry - r, b.x + r, ry + r); ctx.lineWidth = 3.4; ctx.stroke();
+  glow(b.x, ty, r * (1.5 + hit), '#FFE9B0', on * 0.6);
+  // cap: scalloped edge, eight printed petals, bulb glowing through the middle
+  ctx.beginPath(); for (let k = 0; k <= 60; k++) { const a = k / 60 * TAU, d = r - 2 + 1.6 * Math.cos(a * 12); ctx.lineTo(b.x + Math.cos(a) * d, ty + Math.sin(a) * d); } ctx.closePath(); ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = INK.key; ctx.lineWidth = 1.8; ctx.stroke();
+  for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4 + i * 0.4; ART.poly(ctx, [[b.x + Math.cos(a) * 8, ty + Math.sin(a) * 8], [b.x + Math.cos(a - 0.2) * 13, ty + Math.sin(a - 0.2) * 13], [b.x + Math.cos(a) * 18, ty + Math.sin(a) * 18], [b.x + Math.cos(a + 0.2) * 13, ty + Math.sin(a + 0.2) * 13]], INK.cream, 0.8); }
+  ART.disc(ctx, b.x, ty, 7.5, INK.cream, 1.4); ART.label(ctx, '100', b.x, ty + 3, 8.5, INK.key);
+  glow(b.x, ty, r * 1.1, '#FFF1C4', on * 0.55); if (hit > 0.05) glow(b.x, ty, r * 1.7, '#FFFFFF', hit * 0.75);
+  ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.beginPath(); ctx.ellipse(b.x - 8, ty - 11, 7, 2.8, -0.55, 0, TAU); ctx.fill();
 }
-function drawBumper(b) {                            // a pop bumper: chrome base, coloured column, glass cap that pops up when hit
-  const col = BUMPER_COLORS[b.ci], r = b.r, lift = 8 + 4 * b.flash, ty = b.y - lift, tr = r * (1 + 0.05 * b.flash);
-  glow(b.x, b.y, r * 2.8, col, 0.25 + 0.5 * b.flash); ctx.globalAlpha = 1;
-  castShadow(b.x, b.y, r + 6, r * 0.8 + 4, 0.42);
-  ctx.fillStyle = metalGrad(b.x - r - 4, b.x + r + 4, '#F4F7FF', '#8791B0', '#232949'); ctx.beginPath(); ctx.arc(b.x, b.y, r + 4, 0, TAU); ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1; ctx.stroke();
-  ctx.fillStyle = PAL.gold; for (let i = 0; i < 10; i++) { const a = i / 10 * TAU + 0.3; ctx.beginPath(); ctx.arc(b.x + Math.cos(a) * (r + 2), b.y + Math.sin(a) * (r + 2), 1.2, 0, TAU); ctx.fill(); }
-  ctx.fillStyle = col; ctx.beginPath(); ctx.arc(b.x, b.y, r, 0, TAU); ctx.fill(); ctx.fillRect(b.x - r, ty, r * 2, b.y - ty);   // column
-  const sg = ctx.createLinearGradient(b.x - r, 0, b.x + r, 0); sg.addColorStop(0, 'rgba(255,255,255,0.45)'); sg.addColorStop(0.4, 'rgba(255,255,255,0)'); sg.addColorStop(1, 'rgba(5,6,40,0.72)');
-  ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(b.x, b.y, r, 0, TAU); ctx.fill(); ctx.fillRect(b.x - r, ty, r * 2, b.y - ty);
-  const rg = ctx.createRadialGradient(b.x - tr * 0.35, ty - tr * 0.4, 2, b.x, ty, tr); rg.addColorStop(0, '#fff'); rg.addColorStop(0.3, col); rg.addColorStop(1, '#14173E');
-  ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(b.x, ty, tr, 0, TAU); ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1;                                                                  // bubbles rising in the cap
-  for (let i = 0; i < 3; i++) { const ph = (G.time * (0.5 + 0.2 * i) + i * 0.37 + b.x * 0.01) % 1; ctx.beginPath(); ctx.arc(b.x + Math.sin(ph * 6 + i) * tr * 0.4, ty + tr * 0.6 - ph * tr * 1.2, 1.5 + i * 0.8, 0, TAU); ctx.stroke(); }
-  ctx.strokeStyle = 'rgba(221,226,240,0.95)'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.arc(b.x, ty, tr, 0, TAU); ctx.stroke();
-  ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.beginPath(); ctx.ellipse(b.x - tr * 0.35, ty - tr * 0.5, tr * 0.28, tr * 0.14, -0.5, 0, TAU); ctx.fill();
-  if (b.ring > 0.02) { ctx.strokeStyle = col; ctx.globalAlpha = b.ring; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(b.x, b.y, b.r + 8 + (1 - b.ring) * 28, (b.r + 8 + (1 - b.ring) * 28) * 0.85, 0, 0, TAU); ctx.stroke(); ctx.globalAlpha = 1; }
+const ORB_INK = ['#B3245F', '#17877F', '#6B3FA8', '#2B5AA8'];
+function drawOrb(o, i) {                            // ability target: a rubber-ringed post with a lamp cap
+  castShadow(o.x, o.y, o.r + 2, o.r, 0.45);
+  ART.disc(ctx, o.x, o.y, o.r + 1, '#F4EFE2', 1.6); ART.disc(ctx, o.x, o.y, o.r - 2, '#B9B2A2', 0.8);
+  const y = o.y - 5; if (o.lit) glow(o.x, y, 30 + o.flash * 10, '#FFE9A8', 0.7);
+  ART.disc(ctx, o.x, y, o.r - 1, o.lit ? '#FFE98F' : ORB_INK[i], 1.6); ART.disc(ctx, o.x, y, o.r - 4, null, 1, o.lit ? INK.red : INK.cream);
+  ART.label(ctx, o.ch.toUpperCase(), o.x, y + 3.2, 9, o.lit ? INK.key : INK.cream);
+  ctx.fillStyle = 'rgba(255,255,255,.45)'; ctx.beginPath(); ctx.ellipse(o.x - 3, y - 5, 3.4, 1.5, -0.5, 0, TAU); ctx.fill();
+  if (o.flash > 0.05) glow(o.x, y, 20, '#FFFFFF', o.flash * 0.8);
 }
-function drawOrb(o) {                               // ability orb: a domed drop-target on a hex base
-  const lit = o.lit, col = G.dark > 0.3 ? '#B79BFF' : PAL.violet, hgt = 7;
-  castShadow(o.x, o.y, o.r + 4, o.r * 0.8, 0.4);
-  ctx.fillStyle = '#1B2060'; ctx.beginPath(); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + Math.PI / 6; ctx.lineTo(o.x + Math.cos(a) * (o.r + 5), o.y + Math.sin(a) * (o.r + 5)); } ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = 'rgba(232,198,106,0.8)'; ctx.lineWidth = 1.2; ctx.stroke();
-  if (lit) glow(o.x, o.y - hgt, 32 + o.flash * 10, col, 0.6);
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = lit ? '#6C4DB8' : '#232A70'; ctx.beginPath(); ctx.arc(o.x, o.y, o.r, 0, TAU); ctx.fill(); ctx.fillRect(o.x - o.r, o.y - hgt, o.r * 2, hgt);
-  const rg = ctx.createRadialGradient(o.x - 3, o.y - hgt - 4, 1, o.x, o.y - hgt, o.r + 1); rg.addColorStop(0, lit ? '#F1E8FF' : '#6A70C0'); rg.addColorStop(1, lit ? col : '#1C2056');
-  ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(o.x, o.y - hgt, o.r, 0, TAU); ctx.fill();
-  ctx.strokeStyle = lit ? '#fff' : 'rgba(221,226,240,0.65)'; ctx.lineWidth = 1.5; ctx.stroke();
-  ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.beginPath(); ctx.ellipse(o.x - 3, o.y - hgt - 5, 3.5, 1.8, -0.5, 0, TAU); ctx.fill();
-  ctx.fillStyle = lit ? '#2A1F55' : 'rgba(221,226,240,0.8)'; ctx.font = '700 9px Rajdhani, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(o.ch, o.x, o.y - hgt + 3.5);
-  ctx.fillStyle = lit ? 'rgba(233,216,255,0.95)' : 'rgba(221,226,240,0.65)'; ctx.font = '700 8px Rajdhani, sans-serif'; ctx.fillText(o.name, o.x, o.y + o.r + 12);
-}
-function drawSpinner() {
-  const s = spinner, open = Math.abs(Math.sin(s.angle)), hgt = 3 + 11 * open;
-  ctx.save(); ctx.translate(s.x, s.y);
-  ctx.strokeStyle = 'rgba(95,211,198,0.4)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(0, 0, s.r, 0, TAU); ctx.stroke();
-  const wg = ctx.createLinearGradient(-s.r, 0, s.r, 0); wg.addColorStop(0, '#9FB0E8'); wg.addColorStop(0.5, '#fff'); wg.addColorStop(1, '#9FB0E8');
-  ctx.fillStyle = wg; ctx.beginPath(); ctx.moveTo(-s.r + 2, 0); ctx.quadraticCurveTo(-s.r * 0.4, -hgt, s.r - 2, -hgt * 0.15); ctx.quadraticCurveTo(s.r * 0.4, hgt, -s.r + 2, 0); ctx.fill();   // alicorn wing
-  ctx.restore();
-  if (G.alicornT > 0) glow(s.x, s.y, 40, PAL.silver, 0.5 + 0.3 * Math.sin(G.time * 8));
-  ctx.globalAlpha = 1;
+function drawSpinner() {                            // a steel plate hung on a wire, flipping end over end
+  const s = spinner, c = Math.cos(s.angle), h = Math.max(1, Math.abs(c) * 12), front = c > 0;
+  castShadow(s.x, s.y + 4, 17, 3, 0.4);
+  ART.line(ctx, [[s.x - 20, s.y + 5], [s.x - 20, s.y], [s.x + 20, s.y], [s.x + 20, s.y + 5]], INK.key, 3.6); ART.line(ctx, [[s.x - 20, s.y + 5], [s.x - 20, s.y], [s.x + 20, s.y], [s.x + 20, s.y + 5]], '#CFCBC1', 1.8);
+  ART.poly(ctx, [[s.x - 15, s.y - h], [s.x + 15, s.y - h], [s.x + 15, s.y + h], [s.x - 15, s.y + h]], front ? INK.cream : INK.red, 1.5);
+  ctx.save(); ctx.translate(s.x, s.y); ctx.scale(1, h / 12); if (front) { ART.poly(ctx, [[-10, 7], [-6, -3], [4, -9], [11, -8], [5, -4], [9, -2], [3, 1], [6, 4], [-2, 5]], INK.blue, 1); } else ART.disc(ctx, 0, 0, 7, INK.yellow, 1.2); ctx.restore();
+  if (G.alicornT > 0) glow(s.x, s.y, 36, '#BFE4FF', 0.35 + 0.35 * blink(4));
 }
 function drawScoops() {
-  const sw = scoops.swan, tw = scoops.tower, pulse = 0.5 + 0.5 * Math.sin(G.time * 2);
-  // Black Swan scoop: a dark pit in a chrome collar (only a faint swan hints at it)
-  castShadow(sw.x, sw.y, sw.r + 3, sw.r * 0.8, 0.35);
-  const rimg = ctx.createLinearGradient(sw.x - 20, sw.y - 20, sw.x + 20, sw.y + 20); rimg.addColorStop(0, '#F4F7FF'); rimg.addColorStop(1, '#3A4268');
-  ctx.fillStyle = rimg; ctx.beginPath(); ctx.arc(sw.x, sw.y, sw.r + 3, 0, TAU); ctx.fill();
-  const pit = ctx.createRadialGradient(sw.x + 3, sw.y + 3, 1, sw.x, sw.y, sw.r); pit.addColorStop(0, '#0B0E34'); pit.addColorStop(1, '#02030F');
-  ctx.fillStyle = pit; ctx.beginPath(); ctx.arc(sw.x, sw.y, sw.r, 0, TAU); ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(sw.x, sw.y, sw.r - 1.5, Math.PI * 0.75, Math.PI * 1.75); ctx.stroke();
-  ctx.fillStyle = 'rgba(221,226,240,' + (0.22 + 0.2 * pulse) + ')';
-  ctx.beginPath(); ctx.moveTo(sw.x - 7, sw.y + 4); ctx.quadraticCurveTo(sw.x - 8, sw.y - 6, sw.x - 1, sw.y - 5); ctx.quadraticCurveTo(sw.x + 3, sw.y - 9, sw.x + 4, sw.y - 3); ctx.quadraticCurveTo(sw.x + 8, sw.y + 2, sw.x + 3, sw.y + 5); ctx.closePath(); ctx.fill();
-
-  // Foxfire tower: stone keep with a faceted glass roof, a lit window per locked ball and the lock door
-  const x = tw.x, y = tw.y;
-  castShadow(x + 6, y + 20, 30, 9, 0.42);
-  ctx.fillStyle = '#0A0E33'; ctx.beginPath(); ctx.moveTo(x + 18, y + 24); ctx.lineTo(x + 28, y + 16); ctx.lineTo(x + 28, y - 30); ctx.lineTo(x + 18, y - 22); ctx.closePath(); ctx.fill();   // shaded side
-  const st = ctx.createLinearGradient(x - 18, 0, x + 18, 0); st.addColorStop(0, '#4650A8'); st.addColorStop(1, '#222A72');
-  ctx.fillStyle = st; ctx.fillRect(x - 18, y - 22, 36, 46);
-  ctx.strokeStyle = 'rgba(221,226,240,0.14)'; ctx.lineWidth = 1; for (let i = 1; i < 5; i++) { ctx.beginPath(); ctx.moveTo(x - 18, y - 22 + i * 9); ctx.lineTo(x + 18, y - 22 + i * 9); ctx.stroke(); }
-  const rf = ctx.createLinearGradient(x - 20, y - 60, x + 20, y - 22); rf.addColorStop(0, '#C9FFF6'); rf.addColorStop(1, '#2E8F86');
-  ctx.fillStyle = rf; ctx.beginPath(); ctx.moveTo(x - 21, y - 22); ctx.lineTo(x + 2, y - 64); ctx.lineTo(x + 20, y - 22); ctx.closePath(); ctx.fill();                       // roof, lit face
-  ctx.fillStyle = '#1E6E69'; ctx.beginPath(); ctx.moveTo(x + 2, y - 64); ctx.lineTo(x + 20, y - 22); ctx.lineTo(x + 30, y - 30); ctx.closePath(); ctx.fill();                    // roof, shaded face
-  ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x - 21, y - 22); ctx.lineTo(x + 2, y - 64); ctx.stroke();
-  ctx.fillStyle = metalGrad(x - 22, x + 22, '#FFF1C2', '#C9A24A', '#6E5418'); ctx.fillRect(x - 21, y - 25, 42, 4);                                                           // gold band
-  ctx.fillStyle = PAL.gold; ctx.beginPath(); ctx.moveTo(x + 2, y - 64); ctx.lineTo(x + 2, y - 74); ctx.lineTo(x + 11, y - 70); ctx.lineTo(x + 2, y - 67); ctx.fill();                // pennant
-  for (let i = 0; i < 3; i++) { const lit = i < G.locked, wx = x - 11 + i * 11; if (lit) glow(wx, y - 14, 14, PAL.gold, 0.85); ctx.globalAlpha = 1; ctx.fillStyle = lit ? '#FFF1C2' : '#151A55'; ctx.beginPath(); ctx.moveTo(wx - 3, y - 10); ctx.lineTo(wx - 3, y - 17); ctx.quadraticCurveTo(wx, y - 21, wx + 3, y - 17); ctx.lineTo(wx + 3, y - 10); ctx.fill(); }
-  const door = ctx.createRadialGradient(x, y + 6, 1, x, y + 4, 14); door.addColorStop(0, '#000'); door.addColorStop(1, '#070A28');
-  ctx.fillStyle = door; ctx.beginPath(); ctx.ellipse(x, y + 4, 13, 12, 0, 0, TAU); ctx.fill();
-  ctx.strokeStyle = PAL.gold; ctx.lineWidth = 2; ctx.stroke();
-  ctx.fillStyle = 'rgba(232,198,106,0.85)'; ctx.font = '700 8px Cinzel, serif'; ctx.textAlign = 'center'; ctx.fillText('FOXFIRE', x, y + 37);
+  const sw = scoops.swan, x = scoops.tower.x, y = scoops.tower.y;
+  // Black Swan: a cut-out in the playfield with a pressed-steel lip
+  ART.disc(ctx, sw.x + 2, sw.y + 4, sw.r + 4, 'rgba(0,0,0,.4)'); ART.disc(ctx, sw.x, sw.y, sw.r + 4, ART.steel(ctx, sw.x - 20, sw.y - 20, sw.x + 20, sw.y + 20), 1.6);
+  const pit = ctx.createLinearGradient(0, sw.y - sw.r, 0, sw.y + sw.r); pit.addColorStop(0, '#000'); pit.addColorStop(0.6, '#0B0807'); pit.addColorStop(1, '#4A2E18'); ART.disc(ctx, sw.x, sw.y, sw.r - 0.5, pit, 1.4);
+  ART.screw(ctx, sw.x - 14, sw.y - 14, 2, 0.5); ART.screw(ctx, sw.x + 14, sw.y + 14, 2, 1.8); ART.screw(ctx, sw.x + 14, sw.y - 14, 2, 1); 
+  // Foxfire: a hand-painted moulded tower, one window per locked ball
+  castShadow(x + 4, y + 18, 27, 10, 0.5);
+  ART.poly(ctx, [[x + 17, y + 24], [x + 26, y + 17], [x + 26, y - 27], [x + 17, y - 22]], '#6E7890', 1.6);
+  ART.poly(ctx, [[x - 18, y - 22], [x + 17, y - 22], [x + 17, y + 24], [x - 18, y + 24]], '#D6DCE2', 1.8);
+  ctx.strokeStyle = 'rgba(40,46,80,.45)'; ctx.lineWidth = 0.9; for (let r = 0; r < 5; r++) for (let c = 0; c < 3; c++) ctx.strokeRect(x - 18 + c * 12 + (r % 2 ? 5 : 0), y - 22 + r * 9.2, Math.min(12, x + 17 - (x - 18 + c * 12 + (r % 2 ? 5 : 0))), 9.2);
+  ART.poly(ctx, [[x + 1, y - 60], [x + 30, y - 28], [x + 19, y - 21]], '#3A1C66', 1.6); ART.poly(ctx, [[x - 22, y - 21], [x + 1, y - 60], [x + 19, y - 21]], '#7A48B8', 1.8); ART.poly(ctx, [[x - 17, y - 23], [x, y - 54], [x - 6, y - 23]], '#C9A2F0');
+  ART.line(ctx, [[x + 1, y - 60], [x + 1, y - 73]], INK.key, 1.6); ART.poly(ctx, [[x + 1, y - 73], [x + 13, y - 69], [x + 1, y - 65]], INK.yellow, 1.2);
+  for (let i = 0; i < 3; i++) { const on = i < G.locked || (G.multiball && blink(5, i * 2)), wx = x - 11 + i * 10.5; ART.poly(ctx, [[wx - 3, y - 8], [wx - 3, y - 14], [wx, y - 18], [wx + 3, y - 14], [wx + 3, y - 8]], on ? '#FFE98F' : '#33291F', 1.2); if (on) glow(wx, y - 12, 13, '#FFD75E', 0.8); }
+  ctx.beginPath(); ctx.moveTo(x - 13, y + 24); ctx.lineTo(x - 13, y + 5); ctx.arc(x, y + 5, 13, Math.PI, TAU); ctx.lineTo(x + 13, y + 24); ctx.closePath(); ctx.fillStyle = '#0D0907'; ctx.fill(); ctx.strokeStyle = INK.key; ctx.lineWidth = 3.6; ctx.stroke(); ctx.strokeStyle = INK.yellow; ctx.lineWidth = 1.6; ctx.stroke();
 }
-function drawShotLights() {
-  // Light-leap ramp arrows; during Neverseen the flashing shots are drawn separately
-  Object.keys(ramps).forEach((k) => {
-    const rp = ramps[k], flashing = G.nev && G.nev.lit.indexOf(k) >= 0; if (flashing) return;
-    const on = 0.35 + 0.35 * Math.sin(G.time * 4 + (k === 'rampL' ? 0 : 2));
-    glow(rp.ex, rp.ey, 26, PAL.teal, on); ctx.globalAlpha = 1;
-    ctx.fillStyle = 'rgba(184,242,234,' + (0.5 + on) + ')'; ctx.beginPath(); ctx.moveTo(rp.ex, rp.ey - 12); ctx.lineTo(rp.ex + 7, rp.ey + 2); ctx.lineTo(rp.ex - 7, rp.ey + 2); ctx.closePath(); ctx.fill();
-  });
-}
-function drawVillain(x, y) {
-  const bob = Math.sin(G.time * 5 + x) * 3, hue = 0.6 + 0.4 * Math.sin(G.time * 9);
-  glow(x, y - 10, 34, PAL.violet, 0.6 + 0.3 * hue); ctx.globalAlpha = 1;
-  ctx.fillStyle = '#0A0620'; ctx.beginPath(); ctx.moveTo(x, y - 24 + bob); ctx.quadraticCurveTo(x + 14, y - 8 + bob, x + 13, y + 14 + bob); ctx.lineTo(x + 6, y + 9 + bob); ctx.lineTo(x, y + 15 + bob); ctx.lineTo(x - 6, y + 9 + bob); ctx.lineTo(x - 13, y + 14 + bob); ctx.quadraticCurveTo(x - 14, y - 8 + bob, x, y - 24 + bob); ctx.fill();
-  ctx.fillStyle = '#E9D8FF'; ctx.fillRect(x - 5, y - 11 + bob, 3, 2); ctx.fillRect(x + 2, y - 11 + bob, 3, 2);
-}
-function drawNevLights() {
-  if (!G.nev) return;
-  G.nev.lit.forEach((id) => {
-    const p = SHOTS[id], on = 0.5 + 0.5 * Math.sin(G.time * 12);
-    glow(p.x, p.y, 44, '#E9D8FF', 0.4 + 0.5 * on); ctx.globalAlpha = 1;
-    ctx.strokeStyle = 'rgba(233,216,255,' + (0.5 + 0.5 * on) + ')'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(p.x, p.y, 22, 0, TAU); ctx.stroke();
-    drawVillain(p.x + (p.x < 200 ? 34 : -34), p.y + 6);
-  });
-}
-function flipperPath(f) {
-  const tip = flipperTip(f), dx = tip[0] - f.x, dy = tip[1] - f.y, l = Math.hypot(dx, dy), nx = -dy / l, ny = dx / l, r0 = CONFIG.flipper.baseRadius, r1 = CONFIG.flipper.tipRadius, ang = Math.atan2(dy, dx);
+function flipperPath(f, k) {
+  const tip = flipperTip(f), dx = tip[0] - f.x, dy = tip[1] - f.y, l = Math.hypot(dx, dy), nx = -dy / l, ny = dx / l, r0 = CONFIG.flipper.baseRadius + k, r1 = CONFIG.flipper.tipRadius + k, ang = Math.atan2(dy, dx);
   ctx.beginPath(); ctx.moveTo(f.x + nx * r0, f.y + ny * r0); ctx.lineTo(tip[0] + nx * r1, tip[1] + ny * r1);
   ctx.arc(tip[0], tip[1], r1, ang + Math.PI / 2, ang - Math.PI / 2, true); ctx.lineTo(f.x - nx * r0, f.y - ny * r0); ctx.arc(f.x, f.y, r0, ang - Math.PI / 2, ang + Math.PI / 2, true); ctx.closePath();
-  return { tip, nx, ny };
 }
-function drawFlipper(f) {                           // a thick flipper: cast shadow, side wall, glassy top face
-  const hot = f.glow, r0 = CONFIG.flipper.baseRadius, r1 = CONFIG.flipper.tipRadius;
-  ctx.save(); ctx.translate(5, 10); flipperPath(f); ctx.fillStyle = 'rgba(0,0,0,0.42)'; ctx.fill(); ctx.restore();
-  ctx.save(); ctx.translate(0, 6); flipperPath(f); ctx.fillStyle = hot > 0.3 ? '#7A5A14' : '#0F5566'; ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 1; ctx.stroke(); ctx.restore();
-  const tip0 = flipperTip(f);
-  if (hot > 0.02) glow((f.x + tip0[0]) / 2, (f.y + tip0[1]) / 2, 62, PAL.gold, hot * 0.7); ctx.globalAlpha = 1;
-  const p = flipperPath(f), tip = p.tip, nx = p.nx, ny = p.ny;
-  const gr = ctx.createLinearGradient(f.x + nx * r0, f.y + ny * r0, f.x - nx * r0, f.y - ny * r0); gr.addColorStop(0, '#fff'); gr.addColorStop(0.5, hot > 0.3 ? '#F6E3A8' : '#A9EEE6'); gr.addColorStop(1, hot > 0.3 ? '#B78E2C' : '#2E8F86');
-  ctx.fillStyle = gr; ctx.fill(); ctx.strokeStyle = hot > 0.3 ? PAL.gold : PAL.teal; ctx.lineWidth = 2; ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(f.x + nx * r0 * 0.35, f.y + ny * r0 * 0.35); ctx.lineTo(tip[0] + nx * r1 * 0.25, tip[1] + ny * r1 * 0.25); ctx.stroke();
-  const hub = ctx.createRadialGradient(f.x - 1.5, f.y - 2, 0.5, f.x, f.y, 5); hub.addColorStop(0, '#FFF7DA'); hub.addColorStop(1, '#8A6A1C'); ctx.fillStyle = hub; ctx.beginPath(); ctx.arc(f.x, f.y, 4.5, 0, TAU); ctx.fill();
+function drawFlipper(f) {                           // moulded bat with a red rubber sleeve
+  const fill = (k, c, oy, ox) => { ctx.save(); ctx.translate(ox || 0, oy || 0); flipperPath(f, k); ctx.fillStyle = c; ctx.fill(); ctx.restore(); };
+  fill(1, 'rgba(0,0,0,.5)', 11, 6); fill(1, INK.key, 4); fill(0.2, '#4C0E33', 3); fill(1, INK.key); fill(0, '#B3245F'); fill(-1.4, '#D9508A', -0.6);
+  fill(-2.6, INK.key); fill(-3.3, '#FFF8E4'); const tip = flipperTip(f), M = (t) => [lerp(f.x, tip[0], t), lerp(f.y, tip[1], t)];
+  ART.line(ctx, [M(0.26), M(0.86)], '#D9CBA6', 2.2, 0, 1); ART.line(ctx, [M(0.26), M(0.86)], '#FFFFFF', 1.4, 0, -0.8);
+  ART.disc(ctx, f.x, f.y, 6, INK.yellow, 1.3); ART.screw(ctx, f.x, f.y, 3, f.a + 0.7);
 }
 function drawBall(b) {
   if (b.st === 'scoop') return;
-  const s = b.st === 'ramp' ? 1.15 : 1, r = BR * s, lift = b.lift || 0;
-  for (let i = 0; i < b.trail.length; i++) { const p = b.trail[i], a = (i + 1) / b.trail.length; ctx.globalAlpha = a * 0.35; ctx.fillStyle = G.dark > 0.3 ? PAL.violet : PAL.teal; ctx.beginPath(); ctx.arc(p[0], p[1] - lift, BR * (0.3 + 0.6 * a), 0, TAU); ctx.fill(); }
-  if (b.st === 'held') glow(b.x, b.y, 26, PAL.teal, 0.35 + 0.25 * Math.sin(G.time * 8));
-  const sg = ctx.createRadialGradient(b.x + 4 + lift * 0.6, b.y + 7 + lift, 1, b.x + 4 + lift * 0.6, b.y + 7 + lift, r * 1.5);   // soft shadow that drifts away as the ball rises
-  sg.addColorStop(0, 'rgba(0,0,0,0.55)'); sg.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.globalAlpha = 1; ctx.fillStyle = sg; ctx.beginPath(); ctx.ellipse(b.x + 4 + lift * 0.6, b.y + 7 + lift, r * 1.5, r * 1.1, 0, 0, TAU); ctx.fill();
-  ctx.drawImage(ballSprite, b.x - r, b.y - lift - r, r * 2, r * 2);
+  const r = BR * (b.st === 'ramp' ? 1.12 : 1), lift = b.lift || 0, n = b.trail.length;
+  if (!R.reduced) for (let i = Math.max(0, n - 4); i < n - 1; i++) { ctx.globalAlpha = 0.09 * (i - n + 5); ctx.drawImage(ballSprite, b.trail[i][0] - r, b.trail[i][1] - lift - r, r * 2, r * 2); }   // motion smear
+  ctx.globalAlpha = 1; ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.beginPath(); ctx.ellipse(b.x + 4 + lift * 0.7, b.y + 6 + lift, r * 1.05, r * 0.9, 0, 0, TAU); ctx.fill();
+  ART.disc(ctx, b.x, b.y - lift, r + 0.6, INK.key); ctx.drawImage(ballSprite, b.x - r, b.y - lift - r, r * 2, r * 2);
 }
-function drawParticles(dt) {
-  ctx.globalCompositeOperation = 'lighter';
+function drawParticles(dt) {                        // short sparks off the hardware
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i]; p.life += dt; if (p.life >= p.max) { particles.splice(i, 1); continue; }
-    p.x += p.vx * dt; p.y += p.vy * dt; const a = 1 - p.life / p.max;
-    if (p.k === 1) { p.vy -= 30 * dt; ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = 'rgba(255,255,255,' + a * 0.7 + ')'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(p.x, p.y, p.s * (1 + p.life), 0, TAU); ctx.stroke(); ctx.globalCompositeOperation = 'lighter'; }
-    else { p.vy += 260 * dt; ctx.globalAlpha = a; ctx.strokeStyle = p.c; ctx.lineWidth = p.s; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 0.035, p.y - p.vy * 0.035); ctx.stroke(); }
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 260 * dt; ctx.globalAlpha = 1 - p.life / p.max;
+    ctx.strokeStyle = p.c; ctx.lineWidth = p.s; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 0.02, p.y - p.vy * 0.02); ctx.stroke();
   }
-  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-}
-function drawText(text, x, y, size, color, alpha, family, spacing) {
-  ctx.globalAlpha = alpha; ctx.font = size + 'px ' + (family || 'Cinzel, Georgia, serif'); ctx.textAlign = 'center';
-  if (spacing && 'letterSpacing' in ctx) ctx.letterSpacing = spacing + 'px';
-  ctx.shadowColor = color; ctx.shadowBlur = R.reduced ? 4 : 14; ctx.fillStyle = color; ctx.fillText(text, x, y); ctx.shadowBlur = 0;
-  if ('letterSpacing' in ctx) ctx.letterSpacing = '0px'; ctx.globalAlpha = 1;
-}
-function drawCallout() {
-  if (!call) return;
-  const t = call.t / call.dur, pop = t < 0.12 ? 0.6 + 0.4 * (t / 0.12) + 0.12 * Math.sin((t / 0.12) * Math.PI) : 1, a = t < 0.1 ? t / 0.1 : t > 0.75 ? Math.max(0, (1 - t) / 0.25) : 1;
-  const y = 430 - (R.reduced ? 0 : t * 12);
-  ctx.save(); ctx.translate(200, y); ctx.scale(pop, pop);
-  const plate = ctx.createLinearGradient(-170, 0, 170, 0); plate.addColorStop(0, 'rgba(8,10,34,0)'); plate.addColorStop(0.5, 'rgba(8,10,34,0.62)'); plate.addColorStop(1, 'rgba(8,10,34,0)');
-  ctx.globalAlpha = a; ctx.fillStyle = plate; ctx.fillRect(-170, -34, 340, call.sub ? 70 : 52);
-  ctx.strokeStyle = 'rgba(232,198,106,0.55)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-120, -34); ctx.lineTo(120, -34); ctx.moveTo(-120, call.sub ? 36 : 18); ctx.lineTo(120, call.sub ? 36 : 18); ctx.stroke(); ctx.globalAlpha = 1;
-  const size = call.text.length > 16 ? 22 : call.text.length > 11 ? 28 : 34;
-  drawText(call.text, 0, 0, '700 ' + size, call.color, a);
-  if (call.sub) drawText(call.sub.toUpperCase(), 0, 22, '600 13', '#E9D8FF', a * 0.9, 'Rajdhani, sans-serif', 3);
-  ctx.restore();
-}
-function drawModeBanner() {
-  let line = null, col = PAL.gold;
-  if (G.nev) { line = 'NEVERSEEN  ' + Math.ceil(G.nev.t) + 's   POT ' + fmt(G.nev.pot); col = '#E9D8FF'; }
-  else if (G.wizardT > 0) { line = 'KEEPER OF THE LOST CITIES  ' + Math.ceil(G.wizardT) + 's'; col = PAL.gold; }
-  else if (G.alicornT > 0) { line = 'ALICORN BONUS  ' + Math.ceil(G.alicornT) + 's'; col = PAL.silver; }
-  else if (G.multiball) { line = 'MULTIBALL'; col = PAL.gold; }
-  if (!line) return;
-  drawText(line, 200, 128, '700 12', col, 0.95, 'Rajdhani, sans-serif', 2);
+  ctx.globalAlpha = 1;
 }
 
-
-/* ----- launch gate: swings open for a rising ball, then shuts so the lane is closed ----- */
+/* ----- plunger: draws back while the ball waits, then snaps ----- */
+const plunger = { y: 0 };
+function drawPlunger(dt) {
+  const held = G.balls.find((b) => b.st === 'held'), want = held ? 20 * clamp(1 - held.t / CONFIG.launch.delay, 0, 1) : 0;
+  plunger.y = held ? want : lerp(plunger.y, 0, Math.min(1, dt * 40));
+  const x = CONFIG.launch.x, y = 697 + plunger.y, bot = 752;
+  ART.poly(ctx, [[364, 710], [391, 710], [391, H], [364, H]], '#1B1512'); ART.line(ctx, [[x, y + 3], [x, bot]], INK.key, 6); ART.line(ctx, [[x, y + 3], [x, bot]], '#D4D0C6', 3.4);
+  const c = [], n = 9, y0 = y + 10; for (let i = 0; i <= n * 2; i++) c.push([x + (i % 2 ? 7 : -7), y0 + (bot - y0) * i / (n * 2)]);
+  ART.line(ctx, c, INK.key, 3.4); ART.line(ctx, c, '#B9B5AC', 1.7);
+  ART.poly(ctx, [[x - 6, y], [x + 6, y], [x + 7, y + 8], [x - 7, y + 8]], '#E9E2D0', 1.4);
+}
+/* ----- launch gate: a sprung wire that swings open for a rising ball, then shuts ----- */
 const gate = { t: 0 };
 function drawGate(dt) {
   const want = G.balls.some((b) => b.st === 'held' || (b.st === 'play' && b.x > 360 && b.y > 240 && b.vy < 0)) ? 1 : 0;
   gate.t += (want - gate.t) * Math.min(1, dt * 12);
-  if (gate.t < 0.98) { ctx.globalAlpha = 0.5 * (1 - gate.t); ctx.fillStyle = '#04051A'; ctx.fillRect(364, 252, 28, 454); ctx.globalAlpha = 1; }
-  const px = 362, py = 252, ang = lerp(-0.7137, -1.5, gate.t), ex = px + Math.cos(ang) * 40, ey = py + Math.sin(ang) * 40;
-  const line = (ox, oy, c, w) => { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(px + ox, py + oy); ctx.lineTo(ex + ox, ey + oy); ctx.stroke(); };
-  line(5, 8, 'rgba(0,0,0,0.4)', 9); line(0, 4, '#6B4A0F', 8); line(0, 0, PAL.gold, 6.5); line(-1, -1.5, 'rgba(255,248,220,0.9)', 1.5);
-  const led = gate.t > 0.5 ? PAL.teal : '#FF8A5B'; glow(ex, ey, 14, led, 0.7); ctx.globalAlpha = 1; ctx.fillStyle = led; ctx.beginPath(); ctx.arc(ex, ey, 2.6, 0, TAU); ctx.fill();
-  const pg = ctx.createRadialGradient(px - 1.5, py - 2, 1, px, py, 6); pg.addColorStop(0, '#FFF7DA'); pg.addColorStop(1, '#8A6A1C'); ctx.fillStyle = pg; ctx.beginPath(); ctx.arc(px, py, 5.5, 0, TAU); ctx.fill();
+  const px = 362, py = 252, a = lerp(-0.7137, -1.5, gate.t), e = [px + Math.cos(a) * 40, py + Math.sin(a) * 40], p = [[px, py], e];
+  ART.line(ctx, p, 'rgba(0,0,0,.4)', 5, 4, 7); ART.line(ctx, p, INK.key, 5.4); ART.line(ctx, p, '#B9B5AC', 3.2); ART.line(ctx, p, '#fff', 1, -0.6, -0.8);
+  ART.disc(ctx, px, py, 6, INK.yellow, 1.4); ART.screw(ctx, px, py, 2.6, a);
 }
 
 /* ----- perspective: the flat scene is drawn onto the visible canvas in thin strips that narrow toward the far end ----- */
@@ -1024,82 +854,70 @@ function warp() {
     const t0 = i / n, t1 = (i + 1) / n, dw = vw * (a + (1 - a) * (t0 + t1) / 2), dy = nu(t0) * vh;
     vctx.drawImage(scene, 0, t0 * sh, sw, (t1 - t0) * sh, (vw - dw) / 2, dy, dw, nu(t1) * vh - dy + 0.7);
   }
+  if (walls) vctx.drawImage(walls, 0, 0);
 }
 
-let lastDrawT = 0;
+/* ----- dot-matrix display: score, status line, call-outs, attract mode ----- */
+function drawDmd() {
+  dmd.clear();
+  if (call) {
+    const t = call.t, sub = call.sub ? dmd.wrap(call.sub, 21).slice(0, 2) : [], n = call.text.length, main = n > 21 ? dmd.wrap(call.text, 21) : [call.text], big = n <= 10 ? 2 : 1, tall = main.length > 1 ? 1 : 2;
+    const mh = main.length * (7 * tall + 1), y0 = Math.max(0, Math.floor((32 - mh - sub.length * 8 - (sub.length ? 1 : 0)) / 2));
+    main.forEach((s, i) => dmd.text(s, 64, y0 + i * 8, big, tall, 1)); sub.forEach((s, i) => dmd.text(s, 64, y0 + mh + 1 + i * 8, 1, 1, 1));
+    if (!R.reduced) { if (t < 0.08 || (t > 0.16 && t < 0.24)) dmd.invert(); }
+  } else if (G.phase === 'title' || G.phase === 'over') {
+    const p = Math.floor(performance.now() / 2600) % 3;
+    if (G.phase === 'over' && p !== 1) { dmd.text('GAME OVER', 64, 2, 2, 2, 1); dmd.text(fmt(G.score), 64, 22, 1, 1, 1); }
+    else if (p === 0) { dmd.text('LOST CITIES', 64, 2, 1, 2, 1); dmd.text('PINBALL', 64, 21, 1, 1, 1); }
+    else if (p === 1) { dmd.text('HIGH SCORE', 64, 2, 1, 1, 1); dmd.text(fmt(G.best), 64, 13, 2, 2, 1); }
+    else { dmd.text('PRESS', 64, 1, 2, 2, 1); dmd.text('START', 64, 17, 2, 2, 1); }
+  } else {
+    const s = fmt(G.display), wide = s.length <= 10 ? 2 : 1; let line = null, frac = 0;
+    if (G.nev) { line = 'POT ' + fmt(G.nev.pot); frac = G.nev.t / MD.neverseenTime; } else if (G.wizardT > 0) { line = 'KEEPER OF LOST CITIES'; frac = G.wizardT / MD.wizardTime; } else if (G.alicornT > 0) { line = 'ALICORN BONUS'; frac = G.alicornT / MD.alicornTime; } else if (G.multiball) line = 'MULTIBALL';
+    dmd.text(s, 64, line && frac ? 0 : 4, wide, 2, 1);
+    if (line) { dmd.text(line, 64, frac ? 17 : 24, 1, 1, 1); for (let i = 0; i < 128 && frac; i++) for (let y = 28; y < 31; y++) dmd.dot(i, y, i < 128 * frac ? 2 : 1); }      // time left as a shrinking bar
+    else {
+      dmd.text('BALL ' + G.ballNo, 1, 24, 1, 1, 0); dmd.text(G.mult + 'X', 64, 24, 1, 1, 1, G.mult > 1 ? 2 : 1);
+      for (let i = 0; i < G.ballsLeft; i++) [[1, 0], [2, 0], [3, 0], [0, 1], [1, 1], [2, 1], [3, 1], [4, 1], [0, 2], [1, 2], [2, 2], [3, 2], [4, 2], [0, 3], [1, 3], [2, 3], [3, 3], [4, 3], [1, 4], [2, 4], [3, 4]].forEach((d) => dmd.dot(122 - i * 7 + d[0], 25 + d[1], 2));
+    }
+  }
+  dmd.flush();
+}
+
 function draw(dt) {
-  const now = G.time;
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
-  const sh = G.shake, sx = sh > 0.02 ? rand(-1, 1) * 5 * sh : 0, sy = sh > 0.02 ? rand(-1, 1) * 5 * sh : 0;
-  ctx.fillStyle = PAL.ink; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const sh = G.shake, sx = sh > 0.02 ? rand(-1, 1) * 4 * sh : 0, sy = sh > 0.02 ? rand(-1, 1) * 4 * sh : 0;
+  ctx.fillStyle = INK.key; ctx.fillRect(0, 0, canvas.width, canvas.height);
   if (bg) ctx.drawImage(bg, sx * pxScale, sy * pxScale);
   ctx.setTransform(pxScale, 0, 0, pxScale, sx * pxScale, sy * pxScale);
-
-  // living backdrop: slow aurora shimmer and twinkling stars
-  const tt = performance.now() / 1000, shim = R.reduced ? 0 : 1;
-  ctx.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < 2; i++) { ctx.globalAlpha = 0.05 + 0.03 * Math.sin(tt * 0.5 + i * 2) * shim; const gr = ctx.createLinearGradient(0, 30, W, 150); gr.addColorStop(0, i ? PAL.violet : PAL.teal); gr.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = gr; ctx.fillRect(-40, 20 + i * 30, W + 80, 120); }
-  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-  if (!R.reduced) { ctx.fillStyle = '#fff'; for (let i = 0; i < 16; i++) { ctx.globalAlpha = 0.3 + 0.5 * Math.abs(Math.sin(tt * 1.4 + i * 1.7)); ctx.fillRect((i * 97) % W, (i * 53) % 330 + 6, 1.6, 1.6); } ctx.globalAlpha = 1; }
-
-  // Light Leap beam
-  ctx.globalCompositeOperation = 'lighter';
-  drawShotLights(); ctx.globalAlpha = 1;
-  ctx.globalCompositeOperation = 'source-over';
-
-  // glass sheen sweeping across the table and drifting motes
-  if (!R.reduced) {
-    ctx.globalCompositeOperation = 'lighter'; const sw = ((tt * 0.08) % 1.6 - 0.3) * (W + 200) - 100;
-    const sg = ctx.createLinearGradient(sw - 60, 0, sw + 60, 300); sg.addColorStop(0, 'rgba(255,255,255,0)'); sg.addColorStop(0.5, 'rgba(184,242,234,0.05)'); sg.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.globalAlpha = 1; ctx.fillStyle = sg; ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = '#B8F2EA';
-    for (let i = 0; i < 22; i++) { const x = (i * 83.7 + Math.sin(tt * 0.3 + i) * 14) % W, y = H - ((tt * (6 + (i % 5) * 3) + i * 61) % (H + 20)); ctx.globalAlpha = 0.12 + 0.12 * Math.sin(tt * 2 + i); ctx.fillRect(x, y, 1.6, 1.6); }
-    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-  }
-  // light flowing along the ramps toward their exits
-  Object.keys(ramps).forEach((k) => {
-    const rp = ramps[k]; const active = G.balls.some((b) => b.st === 'ramp' && b.rp === rp);
-    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; ctx.setLineDash([2, 18]); ctx.lineDashOffset = -tt * (active ? 140 : 40);
-    ctx.strokeStyle = active ? 'rgba(255,255,255,0.95)' : 'rgba(184,242,234,0.55)'; ctx.lineWidth = active ? 5 : 3;
-    ctx.beginPath(); ctx.moveTo(rp.ex, rp.ey); ctx.quadraticCurveTo(rp.p1.x, rp.p1.y - 6, rp.p2.x, rp.p2.y - 12); ctx.stroke(); ctx.restore();
-  });
-  crystals.forEach((c) => { c.flash = Math.max(0, c.flash - dt * 3); c.cd -= dt; drawCrystal(c, (tt * 120 + c.note * 50) % 360); });
+  // Neverseen: the general illumination cuts out and only lamps stay lit
+  if (G.dark > 0.01) { ctx.globalAlpha = 0.68 * G.dark; ctx.fillStyle = '#0A0B1C'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
+  drawInserts(dt);
+  crystals.forEach((c) => { c.flash = Math.max(0, c.flash - dt * 3); c.cd -= dt; drawCrystal(c); });
   orbs.forEach((o) => { o.flash = Math.max(0, o.flash - dt * 3); o.cd -= dt; });
   drawSpinner();                                     // far to near, so taller pieces overlap the ones behind them
   drawScoops();
-  bumpers.forEach((b) => { b.flash = Math.max(0, b.flash - dt * 4); b.ring = Math.max(0, b.ring - dt * 2.5); drawBumper(b); });
+  bumpers.forEach((b, i) => { b.flash = Math.max(0, b.flash - dt * 6); drawBumper(b, i); });
   orbs.forEach(drawOrb);
-  // sling glow
-  segs.forEach((s) => { if (s.sling && s.glow > 0) { s.glow = Math.max(0, s.glow - dt * 4); ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = 'rgba(255,240,190,' + s.glow + ')'; ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(s.ax, s.ay); ctx.lineTo(s.bx, s.by); ctx.stroke(); ctx.globalCompositeOperation = 'source-over'; } });
-  drawGate(dt);
-
-  // Neverseen: lights go dark and violet
-  if (G.dark > 0.01) {
-    ctx.globalAlpha = 0.65 * G.dark; ctx.fillStyle = '#12052C'; ctx.fillRect(0, 0, W, H);
-    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.18 * G.dark; const vg = ctx.createRadialGradient(200, 400, 40, 200, 400, 420); vg.addColorStop(0, PAL.violet); vg.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
-    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-  }
-  drawNevLights();
-
-  flippers.forEach((f) => { f.glow += ((f.press ? 1 : 0) - f.glow) * Math.min(1, dt * 18); drawFlipper(f); });
-  G.balls.forEach((b) => {
-    if (b.st !== 'scoop') { b.trail.push([b.x, b.y]); if (b.trail.length > 9) b.trail.shift(); }
-    drawBall(b);
+  // slingshot: the rubber bulges toward the ball and the bulbs behind it flash
+  segs.forEach((s) => {
+    if (!s.sling || s.glow <= 0) return; s.glow = Math.max(0, s.glow - dt * 6); const l = s.ax < 200, mx = (s.ax + s.bx) / 2 + (l ? 5 : -5) * s.glow, my = (s.ay + s.by) / 2 - 6 * s.glow, p = [[s.ax, s.ay], [mx, my], [s.bx, s.by]];
+    glow(l ? 50 : 320, 640, 70, '#FFE9A8', s.glow * 0.9); ART.line(ctx, p, INK.key, 8.4); ART.line(ctx, p, '#F4F0E4', 6.4);
   });
+  drawPlunger(dt); drawGate(dt);
+  flippers.forEach(drawFlipper);
+  G.balls.forEach((b) => { if (b.st !== 'scoop') { b.trail.push([b.x, b.y]); if (b.trail.length > 5) b.trail.shift(); } if (b.st !== 'ramp') drawBall(b); });
+  ctx.setTransform(1, 0, 0, 1, 0, 0); if (overlay) ctx.drawImage(overlay, sx * pxScale, sy * pxScale); ctx.setTransform(pxScale, 0, 0, pxScale, sx * pxScale, sy * pxScale);
+  G.balls.forEach((b) => { if (b.st === 'ramp') drawBall(b); });
   drawParticles(dt);
-
-  // beam of the Light Leap: a column of light down the playfield
-  if (G.beam > 0.01) {
-    G.beam = Math.max(0, G.beam - dt * 1.1); ctx.globalCompositeOperation = 'lighter';
-    const bw = 40 + (1 - G.beam) * 60, gr = ctx.createLinearGradient(0, 80, 0, 700); gr.addColorStop(0, 'rgba(255,255,255,' + G.beam + ')'); gr.addColorStop(0.6, 'rgba(95,211,198,' + G.beam * 0.5 + ')'); gr.addColorStop(1, 'rgba(95,211,198,0)');
-    ctx.fillStyle = gr; ctx.fillRect(200 - bw / 2, 80, bw, 620); ctx.globalCompositeOperation = 'source-over';
-  }
-  drawModeBanner(); drawCallout();
-  popups.forEach((p) => { p.t += dt; ctx.globalAlpha = Math.max(0, 1 - p.t / 0.9); ctx.font = '700 12px Rajdhani, sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(5,6,26,0.8)'; ctx.strokeText(p.text, p.x, p.y - p.t * 28); ctx.fillStyle = p.color; ctx.fillText(p.text, p.x, p.y - p.t * 28); });
+  // red flasher domes in the top corners carry the big moments
+  G.beam = Math.max(0, G.beam - dt * 0.8);
+  const fl = Math.max(G.flash, G.beam * blink(6), G.nev ? 0.5 * blink(1.5) : 0);
+  if (fl > 0.02) { ctx.globalCompositeOperation = 'lighter'; flashers.forEach((f) => { glow(f.x, f.y, 150, '#FF4A30', fl * 0.55); glow(f.x, f.y, 24, '#FFE3C8', fl); }); ctx.globalCompositeOperation = 'source-over'; }
+  popups.forEach((p) => { p.t += dt; ctx.globalAlpha = Math.max(0, 1 - p.t / 0.9); ctx.font = '700 14px ' + ART.LABEL; ctx.textAlign = 'center'; ctx.lineWidth = 3.5; ctx.lineJoin = 'round'; ctx.strokeStyle = INK.key; ctx.strokeText(p.text, p.x, p.y - p.t * 24); ctx.fillStyle = INK.cream; ctx.fillText(p.text, p.x, p.y - p.t * 24); });
   for (let i = popups.length - 1; i >= 0; i--) if (popups[i].t > 0.9) popups.splice(i, 1);
   ctx.globalAlpha = 1;
-  if (G.flash > 0.01) { ctx.fillStyle = 'rgba(255,255,255,' + clamp(G.flash * 0.7, 0, 0.7) + ')'; ctx.fillRect(0, 0, W, H); }
-  warp();
+  warp(); drawDmd();
 }
 
 function updateFx(dt) {
@@ -1122,6 +940,7 @@ function resize() {
   canvas.style.width = cw + 'px'; canvas.style.height = ch + 'px';
   canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr); scene.width = canvas.width; scene.height = canvas.height;
   pxScale = canvas.width / W;
+  dmd.size($('dmd').clientWidth);
   buildBackground();
 }
 
@@ -1149,6 +968,7 @@ function updateScoreDisplay(dt) {
 
 function showScreen(id) {
   ['screenTitle', 'screenHow', 'screenPause', 'screenOver'].forEach((s) => { $(s).hidden = s !== id; });
+  paintGlass();
   if (id) { const el = $(id).querySelector('.btn.primary'); if (el) setTimeout(() => el.focus({ preventScroll: true }), 30); }
   else if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
 }
@@ -1234,7 +1054,7 @@ function updateHudFull_cheap() { if (elMult.textContent !== 'x' + G.mult) update
 $('best').textContent = fmt(G.best); $('titleBest').textContent = fmt(G.best);
 window.addEventListener('resize', resize); window.addEventListener('orientationchange', () => setTimeout(resize, 150));
 if (window.ResizeObserver) new ResizeObserver(resize).observe(stage);
-if (document.fonts && document.fonts.ready) document.fonts.ready.then(buildBackground);   // redraw the title text once Cinzel arrives
+if (document.fonts && document.fonts.ready) Promise.all([document.fonts.load('40px Federo'), document.fonts.load('700 10px "Barlow Condensed"')]).then(buildBackground, () => {});   // reprint the artwork once its lettering arrives
 resize(); updateHudFull();
 requestAnimationFrame(frame);
 

@@ -30,9 +30,10 @@ The ball launches by itself at the start of every ball, and again if it ever set
 ## Files
 
 ```
-index.html   page structure, HUD, title / how-to / pause / game-over screens
-style.css    layout, palette variables, collage-grid menu styling
-game.js      config, physics, table, rules, audio, rendering, input
+index.html   page structure, display, title / how-to / pause / game-over screens
+style.css    layout, cabinet, start button and printed cards
+art.js       painted artwork (playfield, backglass), lamp inserts, dot-matrix display
+game.js      config, physics, table, rules, audio, moving hardware, input
 assets/      optional artwork (see below)
 ```
 
@@ -50,7 +51,7 @@ Every tuning value is in the `CONFIG` object at the top of `game.js`:
 
 The 2.5D tilt is `PERSP.top` in `game.js` (1 = flat top-down view, 0.8 = default, lower = stronger perspective). The launch lane has a one-way gate: it swings open for the rising ball and shuts behind it.
 
-Colours come from `CONFIG.palette` (in JS) and the matching CSS variables at the top of `style.css`.
+Artwork colours are in `INK` (hardware and print), `RINGS` (the light vortex) and `CUTS` (crystal) in `art.js`. Page colours are the CSS variables at the top of `style.css`; spark and score colours are `CONFIG.palette`.
 
 The physics runs at a fixed 240 Hz step (`physics.step`), so four sub-steps per 60 fps frame. At the speed cap (1500 px/s) the ball moves about 6 px per step, less than its 8 px radius, so it cannot tunnel through walls or flippers.
 
@@ -60,9 +61,9 @@ Drop files into `assets/` and they are picked up automatically if present (missi
 
 | File | Used for |
 |---|---|
-| `assets/backdrop.png` or `.jpg` | Table backdrop (drawn at 40% opacity behind the playfield) |
+| `assets/backdrop.png` or `.jpg` | Table backdrop (blended into the playfield at 60% opacity) |
 | `assets/ball.png` | Ball face (square image, drawn as a circle) |
-| `assets/title.png` | Cover image on the title screen's hero tile |
+| `assets/title.png` | Replaces the backglass painting on the title screen |
 
 Use only artwork you have the rights to.
 
@@ -72,8 +73,12 @@ Use only artwork you have the rights to.
 - **Abilities**: hit all four ability orbs for a multiplier step.
 - **Foxfire tower**: lock three balls for multiball (jackpot ramps).
 - **Black Swan**: hidden scoop on the left with a random clue or award.
-- **Neverseen**: lights go violet; hit three flashing shots before the countdown ends. Triggered by bumper hits or the swan.
+- **Neverseen**: the table lights go dark; hit three flashing shots before the countdown ends. Triggered by bumper hits or the swan.
 - **Alicorn wing**: spin the spinner about 20 times for a timed double-score bonus.
 - **Keeper of the Lost Cities** (wizard): complete all five modes above. Every crystal blazes and every shot scores.
 
 Best score and the mute and reduced-motion settings are saved in `localStorage`.
+
+## Lamps and display
+
+Progress shows on the machine itself. The five lamps on the silver seal light as modes are cleared, 2X to 5X show the multiplier, Shoot Again blinks while ball save is on, and arrows point at live shots. Score, call-outs and mode timers appear on the dot-matrix display.
