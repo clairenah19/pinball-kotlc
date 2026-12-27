@@ -5,7 +5,7 @@
    game.js draws the moving hardware on top of it.
 
      1. Inks and drawing helpers
-     2. Painted motifs (vortex, Eternalia's swirling towers, shards, energy, travellers)
+     2. Painted motifs (vortex, the city of Eternalia, shards, energy, travellers)
      3. Lamp inserts (the coloured lenses set into the playfield)
      4. Playfield layers: base() below the ball, over() above it
      5. Backglass (title and game-over screens)
@@ -76,59 +76,55 @@ function brush(g, x, y, w, h, inks, n, ang, rnd) {
   g.restore();
 }
 // Jewel glass: [lit face, body, shade, rim light]
-const CUTS = [['#BDF7EA', '#2FA79F', '#0D4A56', '#EFFFFA'], ['#E3C2F7', '#8550B4', '#351B5C', '#FBEBFF'], ['#B9F2C4', '#2E9A68', '#0C4636', '#F0FFE9'], ['#FFC6D6', '#C2417C', '#4F1440', '#FFF0F2'], ['#B7DDFF', '#3A78C2', '#152C62', '#F0F9FF'], ['#FFFFFF', '#BFE3EE', '#6E9CC4', '#FFFFFF']];
-// Eternalia: every tower is laid in bricks of one gemstone and swirls as it climbs.
-// swirl() wraps N ribbons of stone around a shaft. rad(t) is its half-width and sway(t) its lean, t = 0 at y0 to 1 at y1.
-function swirl(g, x, y0, y1, rad, sway, inks, twist, N, lit, o) {
-  const n = 26, H2 = Math.PI / 2, step = TAU / N, at = (t, a) => { const c = Math.max(-H2, Math.min(H2, a)); return [x + sway(t) + rad(t) * Math.sin(c), y0 + (y1 - y0) * t + rad(t) * 0.16 * Math.cos(c)]; };
-  const edge = (j, from, to) => { const p = []; for (let i = 0; i <= n; i++) { const t = i / n; p.push(at(t, -H2 + j * step - twist * t)); } return p; };
-  const last = Math.ceil((Math.PI + Math.abs(twist)) / step) + 1, lo = twist < 0 ? -last : 0, hi = twist < 0 ? Math.ceil(Math.PI / step) + 1 : last, E = [];
-  for (let j = lo; j <= hi + 1; j++) E.push(edge(j));
-  for (let j = 0; j < E.length - 1; j++) poly(g, E[j].concat(E[j + 1].slice().reverse()), inks[(j + 60) % inks.length], 0.5, inks[(j + 60) % inks.length]);
-  const sil = E[0].map((_, i) => at(i / n, -9)).concat(E[0].map((_, i) => at(1 - i / n, 9)));
-  g.save(); g.beginPath(); sil.forEach((p) => g.lineTo(p[0], p[1])); g.closePath(); g.clip();
-  // brick courses climb with the ribbons
-  if (o.course) for (let k = 0; k < Math.abs(y1 - y0) / o.course; k++) { const t0 = k * o.course / Math.abs(y1 - y0), c = []; for (let i = 0; i <= 10; i++) { const a = -H2 + Math.PI * i / 10; c.push(at(Math.min(1, Math.max(0, t0 + (twist < 0 ? -1 : 1) * a * 0.02)), a)); } line(g, c, o.mortar, o.lw * 0.6); }
-  // round the shaft: shaded side, core, lit side
-  const R = Math.max(rad(0), rad(0.4), rad(1)) * 1.1, sg = g.createLinearGradient(x - R * lit, 0, x + R * lit, 0); [[0, 'rgba(8,6,34,.72)'], [0.35, 'rgba(8,6,34,.28)'], [0.62, 'rgba(255,255,255,0)'], [0.84, 'rgba(255,255,255,.42)'], [1, 'rgba(255,255,255,.12)']].forEach((c) => sg.addColorStop(c[0], c[1])); g.fillStyle = sg; g.fillRect(x - R * 2, Math.min(y0, y1) - 5, R * 4, Math.abs(y1 - y0) + 10);
-  g.restore();
-  for (let j = 1; j < E.length - 1; j++) { const p = E[j].filter((_, i) => { const a = -H2 + (lo + j) * step - twist * i / n; return a > -H2 && a < H2; }); if (p.length > 1) line(g, p, o.rib, o.lw); }   // raised ribs trace the spiral
-  g.save(); g.globalCompositeOperation = 'screen'; g.globalAlpha = 0.8; line(g, E[0].map((_, i) => at(i / n, 9 * lit)), o.rim, o.lw * 1.1); g.restore();
-}
-function lamp(g, x, y, w, h) { g.beginPath(); g.moveTo(x - w, y + h); g.lineTo(x - w, y); g.quadraticCurveTo(x - w, y - h * 0.5, x, y - h); g.quadraticCurveTo(x + w, y - h * 0.5, x + w, y); g.lineTo(x + w, y + h); g.closePath(); g.fillStyle = '#FFE7A6'; g.fill(); g.strokeStyle = 'rgba(16,10,40,.8)'; g.lineWidth = Math.max(0.4, w * 0.45); g.stroke(); }
-// Swirled spire: a long slender cone wound like a seashell, its tip curling over
-function roof(g, x, y, r, h, c, lit, tw, lw) {
-  swirl(g, x, y, y - h, (t) => r * Math.pow(1 - t, 1.18) * (1 + 0.1 * Math.sin(t * Math.PI * 5)), (t) => lit * r * 0.62 * Math.sin(t * Math.PI * 1.5) * t * t, [c[1], c[0], c[2]], tw * 8.5, 6, lit, { rib: '#F0CB72', rim: c[3], lw: lw });
-  const tx = x - lit * r * 0.62; line(g, [[tx, y - h + 1], [tx, y - h - r * 0.45]], '#F0CB72', lw * 1.2); disc(g, tx, y - h - r * 0.2, Math.max(0.7, r * 0.12), '#FFE9AE');
-}
-function gallery(g, x, y, r, hgt, c, lw) {          // corbelled balcony ring with a gold lip
-  poly(g, [[x - r * 0.72, y + hgt], [x - r, y], [x + r, y], [x + r * 0.72, y + hgt]], c[2]); g.beginPath(); g.ellipse(x, y, r, r * 0.17, 0, 0, TAU); g.fillStyle = c[1]; g.fill(); g.strokeStyle = '#F0CB72'; g.lineWidth = lw * 1.3; g.stroke();
-}
-// lit: -1 when the light is on its left, 1 when on its right.
-function tower(g, x, base, w, h, cut, lit) {
-  const c = CUTS[cut % CUTS.length], q = cut === 5 ? c : CUTS[(cut + 1) % 5], d = lit || 1, tw = cut % 2 ? -1 : 1, lw = Math.max(0.45, w * 0.028), course = Math.max(2.4, w * 0.15), opt = { rib: c[0], rim: c[3], lw, course, mortar: 'rgba(10,8,40,.38)' };
-  const Y = (t) => base - h * t, inks = [c[1], c[2], c[1], mix(c[1], c[0], 0.45)], lean = (t) => Math.sin(t * Math.PI * 2) * w * 0.07 * tw;   // the shaft itself snakes a little
-  const turret = (s, t, k) => {                     // small turret budding from the side of the shaft
-    const r = w * 0.2 * k, tx = x + s * w * 0.47, y = Y(t), th = h * 0.1 * k; poly(g, [[tx - r, y], [tx + r, y], [tx - s * r * 0.9, y + r * 2.4]], c[2]);
-    swirl(g, tx, y, y - th, () => r, () => 0, inks, tw * -2, 6, d, opt); gallery(g, tx, y - th, r * 1.22, r * 0.4, c, lw * 0.8); roof(g, tx, y - th, r * 1.12, h * 0.2 * k, q, d, -tw, lw * 0.8); lamp(g, tx, y - th * 0.5, Math.max(0.6, r * 0.2), Math.max(1.1, r * 0.42));
-  };
-  turret(-tw, 0.24, 1);
-  swirl(g, x, base, Y(0.5), (t) => w * (0.46 - 0.16 * t + 0.05 * Math.pow(1 - t, 4)), lean, inks, tw * 6.2 * Math.min(1.5, h / w / 5), 6, d, opt);
-  turret(tw, 0.38, 0.9);
-  gallery(g, x, Y(0.5), w * 0.45, h * 0.03, c, lw);
-  swirl(g, x, Y(0.505), Y(0.6), () => w * 0.31, () => 0, inks, tw * 2.4, 6, d, opt); gallery(g, x, Y(0.6), w * 0.4, h * 0.016, c, lw); roof(g, x, Y(0.6), w * 0.38, h * 0.39, q, d, tw, lw);
-  [-0.12, 0.12].forEach((s) => lamp(g, x + s * w, Y(0.545), Math.max(0.6, w * 0.045), Math.max(1.2, h * 0.016))); [0.12, 0.24, 0.36].forEach((t, i) => lamp(g, x + tw * w * [0.1, -0.08, 0.06][i], Y(t), Math.max(0.6, w * 0.045), Math.max(1.2, h * 0.015)));
-}
+const CUTS = [['#BDF7EA', '#2FA79F', '#0D4A56', '#EFFFFA'], ['#E3C2F7', '#8550B4', '#351B5C', '#FBEBFF'], ['#B9F2C4', '#2E9A68', '#0C4636', '#F0FFE9'], ['#FFC6D6', '#C2417C', '#4F1440', '#FFF0F2'], ['#B7DDFF', '#3A78C2', '#152C62', '#F0F9FF']];
+// Eternalia: castles of a single gemstone each, all in the same cool light. Their towers swirl by way of a stair that
+// winds around the outside. Hues are [lit, body, shade]; every roof is the same dark slate so the city reads as one place.
+const STONE = [['#B4E6EE', '#4479A8', '#152A52'], ['#ACEDE2', '#2F8790', '#0E3548'], ['#CFCBEE', '#6B62A4', '#28234F']], SLATE = ['#8C9CCB', '#343B74', '#14153A'], HAZE = '#86DDDA';
 function mix(a, b, t) { const p = (s, i) => parseInt(s.slice(1 + i * 2, 3 + i * 2), 16); return '#' + [0, 1, 2].map((i) => Math.round(p(a, i) + (p(b, i) - p(a, i)) * t).toString(16).padStart(2, '0')).join(''); }
-// One of the Councillors' twelve matching castles: pale crystal, a tall swirl between two short ones
-function castle(g, x, base, s, lit) {
-  poly(g, [[x - s * 0.5, base], [x - s * 0.5, base - s * 0.42], [x + s * 0.5, base - s * 0.42], [x + s * 0.5, base]], CUTS[5][1]); tower(g, x, base, s * 0.44, s * 1.9, 5, lit); tower(g, x - s * 0.42, base, s * 0.28, s * 1.2, 5, lit); tower(g, x + s * 0.42, base, s * 0.28, s * 1.2, 5, lit);
+// side to side shading of anything round; d is the side the light is on
+function round(g, x, r, c, d) { const q = g.createLinearGradient(x - r * d, 0, x + r * d, 0); q.addColorStop(0, c[2]); q.addColorStop(0.45, c[1]); q.addColorStop(0.86, c[0]); q.addColorStop(1, mix(c[0], c[1], 0.35)); return q; }
+function lamp(g, x, y, w, h, a) { g.save(); g.globalAlpha = a; g.beginPath(); g.moveTo(x - w, y + h); g.lineTo(x - w, y); g.quadraticCurveTo(x - w * 0.9, y - h * 0.6, x, y - h); g.quadraticCurveTo(x + w * 0.9, y - h * 0.6, x + w, y); g.lineTo(x + w, y + h); g.closePath(); g.fillStyle = '#FFDC92'; g.fill(); g.restore(); }
+// One tower. far: 0 = beside us, 1 = lost in the light. d: side the light is on. Returns nothing; stands on (x, base).
+function tower(g, x, base, w, h, hue, d, far, plain) {
+  const f = far || 0, H = (c) => c.map((q) => mix(q, HAZE, f)), c = H(STONE[hue % 3]), s = H(SLATE), lw = Math.max(0.35, w * 0.03), r0 = w * 0.42, r1 = w * 0.31, top = base - h * 0.62, R = (y) => r1 + (r0 - r1) * Math.pow((y - top) / (base - top), 1.6);
+  // shaft
+  const L = [], Q = []; for (let i = 0; i <= 12; i++) { const y = base + (top - base) * i / 12; L.push([x - R(y), y]); Q.unshift([x + R(y), y]); }
+  poly(g, L.concat(Q), round(g, x, r0, c, d));
+  if (w > 13) { g.globalAlpha = 0.16 * (1 - f); for (let y = base; y > top; y -= w * 0.13) { g.beginPath(); g.ellipse(x, y, R(y), R(y) * 0.13, 0, 0, Math.PI); g.strokeStyle = STONE[hue % 3][2]; g.lineWidth = lw * 0.7; g.stroke(); } g.globalAlpha = 1; }
+  // the winding stair: each pass climbs across the front, then slips behind
+  const pitch = w * 0.92, turns = Math.floor((base - top - w * 0.2) / pitch);
+  for (let k = 0; k < turns; k++) {
+    const y0 = base - w * 0.12 - k * pitch, p = []; for (let i = 0; i <= 14; i++) { const a = -Math.PI / 2 + Math.PI * i / 14, y = y0 - pitch * 0.5 * i / 14; p.push([x + d * Math.sin(a) * R(y) * 1.05, y + Math.cos(a) * R(y) * 0.16]); }
+    const t = w * 0.1, low = p.map((q) => [q[0], q[1] + t]); g.globalAlpha = 0.45; poly(g, low.concat(p.map((q) => [q[0], q[1] + t * 1.9]).reverse()), c[2]); g.globalAlpha = 1;      // its shadow on the wall
+    poly(g, p.concat(low.slice().reverse()), round(g, x, r0, [mix(c[0], c[1], 0.45), mix(c[1], c[2], 0.25), c[2]], d));
+    if (w > 13) for (let i = 1; i < 14; i++) line(g, [[p[i][0], p[i][1] + t * 0.25], [p[i][0], p[i][1] + t * 0.8]], c[2], lw * 0.8);                                                   // balusters
+    line(g, p, c[0], lw * 1.1);
+  }
+  if (!plain && w > 9) for (let k = 0; k < turns; k++) lamp(g, x - d * w * 0.05, base - w * 0.12 - (k + 0.72) * pitch, w * 0.04, w * 0.085, 1 - f * 0.7);
+  // lookout: corbels, arcade of lit arches, cornice
+  const e = r1 * 1.36, y1 = top - h * 0.085, head = [[x - r1, top + w * 0.16], [x - e, top], [x - e, y1], [x + e, y1], [x + e, top], [x + r1, top + w * 0.16]];
+  poly(g, head, round(g, x, e, c, d)); line(g, [[x - e, top], [x + e, top]], c[2], lw * 1.3); line(g, [[x - e, top - lw], [x + e, top - lw]], c[0], lw * 0.7);
+  if (w > 7) [-0.62, -0.21, 0.21, 0.62].forEach((k) => lamp(g, x + k * e, (top + y1) / 2 + h * 0.006, e * 0.1, Math.min(h * 0.028, e * 0.32), 1 - f * 0.7));
+  // roof: plain slate, flared at the eaves, straight to a point
+  const ex = e * 1.2, tip = base - h, cone = (a, b) => { g.beginPath(); g.moveTo(x + a * ex, y1 + (1 - a * a) * ex * 0.1); g.quadraticCurveTo(x + a * ex * 0.42, y1 - (y1 - tip) * 0.32, x, tip); g.quadraticCurveTo(x + b * ex * 0.42, y1 - (y1 - tip) * 0.32, x + b * ex, y1 + (1 - b * b) * ex * 0.1); g.quadraticCurveTo(x + (a + b) / 2 * ex, y1 + ex * 0.13, x + a * ex, y1 + (1 - a * a) * ex * 0.1); g.closePath(); };
+  cone(-1, 1); g.fillStyle = s[1]; g.fill(); cone(-d, -d * 0.15); g.fillStyle = s[2]; g.fill(); cone(d * 0.45, d); g.fillStyle = mix(s[1], s[0], 0.6); g.fill();
+  g.beginPath(); g.moveTo(x + d * ex, y1); g.quadraticCurveTo(x + d * ex * 0.42, y1 - (y1 - tip) * 0.32, x, tip); g.strokeStyle = mix('#D8FFFA', HAZE, f * 0.5); g.lineWidth = lw; g.stroke();
+  if (w > 9) line(g, [[x, tip], [x, tip - w * 0.18]], mix('#E9BE62', HAZE, f), lw);
 }
-// The river that divides the city, catching the light. rows: [y, left, right]
-function river(g, rows, rnd) {
-  const L = rows.map((r) => [r[1], r[0]]), Rr = rows.map((r) => [r[2], r[0]]).reverse(), y0 = rows[0][0], y1 = rows[rows.length - 1][0], q = g.createLinearGradient(0, y0, 0, y1); q.addColorStop(0, 'rgba(233,255,250,0)'); q.addColorStop(0.16, '#D6FFF7'); q.addColorStop(0.45, '#6FDCD8'); q.addColorStop(1, '#1B6A8E');
-  g.save(); g.beginPath(); smooth(g, L, true); smooth(g, Rr, false); g.closePath(); g.fillStyle = q; g.fill(); g.clip();
-  for (let i = 0; i < 80; i++) { const t = 0.24 + 0.76 * rnd(), y = y0 + (y1 - y0) * t, k = Math.min(rows.length - 2, Math.floor(t * (rows.length - 1))), f = t * (rows.length - 1) - k, a = rows[k][1] + (rows[k + 1][1] - rows[k][1]) * f, b = rows[k][2] + (rows[k + 1][2] - rows[k][2]) * f, px = a + rnd() * (b - a), l = (b - a) * (0.06 + rnd() * 0.2); g.globalAlpha = 0.2 + rnd() * 0.5; g.beginPath(); g.moveTo(px - l, y); g.quadraticCurveTo(px, y + 2 + t * 2, px + l, y); g.strokeStyle = pick(rnd, ['#FFFFFF', '#BFF7EF', '#1D7FA0', '#F6B9DC']); g.lineWidth = 0.6 + t * 1.3; g.stroke(); }
+// A castle: wall and gate, a great tower, lower towers grown into its sides
+function castle(g, x, base, w, h, hue, d, far) {
+  const f = far || 0, c = STONE[hue % 3].map((q) => mix(q, HAZE, f)), wall = (x0, x1, y) => { const m = w * 0.07; poly(g, [[x0, base], [x0, y], [x1, y], [x1, base]], round(g, (x0 + x1) / 2, (x1 - x0) / 2, [mix(c[0], c[1], 0.6), c[1], c[2]], d)); for (let i = x0; i < x1 - m; i += m * 2) { g.fillStyle = c[1]; g.fillRect(i, y - m, m, m + 0.5); } line(g, [[x0, y + m * 0.6], [x1, y + m * 0.6]], c[2], Math.max(0.35, w * 0.016)); };
+  tower(g, x - d * w * 0.52, base, w * 0.5, h * 0.66, hue, d, Math.min(1, f + 0.1), true); wall(x - w * 0.8, x + w * 0.8, base - h * 0.24); tower(g, x, base, w * 0.8, h, hue, d, f); tower(g, x + d * w * 0.55, base, w * 0.46, h * 0.52, hue, d, f);
+}
+// Ground: soft-edged hillside with light raking over it
+function hill(g, pts, top, bot, rnd) {
+  const ys = pts.map((p) => p[1]), y0 = Math.min(...ys), y1 = Math.max(...ys), q = g.createLinearGradient(0, y0, 0, y1); q.addColorStop(0, top); q.addColorStop(1, bot);
+  g.save(); g.beginPath(); smooth(g, pts, true); g.closePath(); g.fillStyle = q; g.fill(); g.clip(); const xs = pts.map((p) => p[0]), x0 = Math.min(...xs); brush(g, x0, y0, Math.max(...xs) - x0, y1 - y0, [mix(top, '#D8FFF4', 0.35), top, bot], 70, 0.25, rnd); g.restore();
+}
+// The river between the hills: bright where it leaves the light, broken by ripples
+function river(g, x0, x1, y0, y1, cx, rnd) {
+  const q = g.createLinearGradient(0, y0, 0, y1); q.addColorStop(0, 'rgba(228,255,249,0)'); q.addColorStop(0.1, '#D9FFF7'); q.addColorStop(0.35, '#7FDDDA'); q.addColorStop(1, '#1C6488'); g.fillStyle = q; g.save(); g.beginPath(); g.rect(x0, y0, x1 - x0, y1 - y0); g.clip(); g.fill();
+  for (let i = 0; i < 130; i++) { const t = 0.12 + 0.88 * Math.pow(rnd(), 0.7), y = y0 + (y1 - y0) * t, l = (x1 - x0) * (0.02 + 0.07 * t) * (0.5 + rnd()), px = cx + (rnd() - 0.5) * (x1 - x0) * (0.2 + 0.8 * t); g.globalAlpha = 0.15 + rnd() * 0.4; line(g, [[px - l, y], [px + l, y]], pick(rnd, ['#FFFFFF', '#C9FBF2', '#17688A', '#2F8FA6']), 0.5 + t * 1.2); }
   g.restore();
 }
 function smooth(g, p, start) { if (start) g.moveTo(p[0][0], p[0][1]); else g.lineTo(p[0][0], p[0][1]); for (let i = 1; i < p.length - 1; i++) g.quadraticCurveTo(p[i][0], p[i][1], (p[i][0] + p[i + 1][0]) / 2, (p[i][1] + p[i + 1][1]) / 2); g.lineTo(p[p.length - 1][0], p[p.length - 1][1]); }
@@ -245,11 +241,14 @@ function base(g, T) {
   // energy looping out of the doorway
   energy(g, [130, 420], [44, 290], 26, '#FF4FA8', 1.5, rnd); energy(g, [270, 420], [340, 300], -24, '#FF4FA8', 1.4, rnd); energy(g, [130, 510], [30, 545], 14, '#6FE9FF', 1.2, rnd); energy(g, [270, 510], [345, 548], -14, '#6FE9FF', 1.2, rnd);
   // the crystal city on both banks, melting into mist
-  mist(g, 0, 520, 380, 60, '#8FE9DF', 12, rnd);
-  river(g, [[540, 197, 203], [572, 182, 208], [606, 186, 232], [648, 158, 236], [690, 150, 250], [750, 130, 270]], rnd);
-  [[122, 566, 15], [146, 572, 13], [250, 572, 13], [274, 566, 15]].forEach((q) => castle(g, q[0], q[1] + 12, q[2], q[0] < 200 ? 1 : -1));
-  [[70, 668, 32, 164, 1], [24, 628, 26, 124, 2], [112, 692, 29, 142, 0], [46, 650, 21, 86, 3]].forEach((q) => { tower(g, q[0], q[1], q[2], q[3], q[4], 1); tower(g, 368 - q[0] * 0.98, q[1], q[2], q[3] * 0.95, (q[4] + 2) % 5, -1); });
-  mist(g, 0, 640, 380, 40, '#4FB9BE', 16, rnd); sparks(g, 10, 20, 360, 640, 150, rnd);
+  river(g, 150, 250, 572, H, 200, rnd);
+  const M = (p) => p.map((q) => [400 - q[0], q[1]]);
+  [[94, 9, 48, 1], [110, 11, 62, 0], [128, 9, 44, 2]].forEach((q) => { tower(g, q[0], 596, q[1], q[2], q[3], 1, 0.62); tower(g, 372 - q[0], 596, q[1], q[2], q[3] + 1, -1, 0.62); });
+  const far = [[0, 566], [60, 572], [120, 578], [166, 576], [198, 572], [186, 588], [176, 616], [170, 700], [0, 700]]; hill(g, far, '#6CC9CC', '#2A7F95', rnd); hill(g, M(far), '#6CC9CC', '#2A7F95', rnd);
+  [1, -1].forEach((d) => { const X = (v) => (d > 0 ? v : 372 - v); castle(g, X(104), 668, 25, 118, d > 0 ? 1 : 2, d, 0.16); });
+  const near = [[0, 612], [50, 622], [96, 640], [130, 652], [158, 662], [160, 690], [146, 730], [140, H], [0, H]]; hill(g, near, '#2F8195', '#0F2D4C', rnd); hill(g, M(near), '#2F8195', '#0F2D4C', rnd);
+  [1, -1].forEach((d) => { const X = (v) => (d > 0 ? v : 372 - v); castle(g, X(46), 672, 34, 172, d > 0 ? 0 : 1, d, 0); });
+  mist(g, 0, 640, 380, 36, '#4FB9BE', 9, rnd); sparks(g, 10, 20, 360, 540, 130, rnd);
   // engraved silver seal that carries the mode lamps
   g.beginPath(); g.arc(200, 464, 91, 0, TAU); g.arc(200, 464, 43, 0, TAU, true); g.fillStyle = 'rgba(16,12,34,.8)'; g.fill();
   [[91, 4], [84, 0.9], [48, 0.9], [43, 3]].forEach((q) => { disc(g, 200, 464, q[0], null, q[1] + 1.6, INK.key); disc(g, 200, 464, q[0], null, q[1], steel(g, 110, 374, 290, 554)); });
@@ -291,7 +290,7 @@ function base(g, T) {
     g.save(); g.translate(3, 6); poly(g, plastic, 'rgba(0,0,0,.6)'); g.restore(); poly(g, plastic, INK.red, 3.4);
     g.save(); poly(g, plastic, INK.red); g.clip();
     vortex(g, X(16), 672, 110, seeded(d > 0 ? 31 : 57), 260); g.globalAlpha = 0.45; g.fillStyle = '#5B1C6B'; g.fillRect(X(60) - 60, 570, 120, 130); g.globalAlpha = 1; brush(g, X(60) - 50, 590, 100, 90, ['#D9466A', '#8E2C78', '#FFB07A'], 40, 0.7, seeded(8));
-    tower(g, X(28), 694, 20, 78, 0, -d); tower(g, X(50), 696, 17, 58, 3, -d); tower(g, X(69), 697, 13, 38, 4, -d); g.restore();
+    castle(g, X(36), 696, 21, 84, d > 0 ? 2 : 0, -d, 0); tower(g, X(74), 700, 11, 38, 1, -d, 0.1); g.restore();
     poly(g, plastic, null, 1.5, 'rgba(255,240,205,.85)'); g.globalAlpha = 0.16; poly(g, Q([[12, 588], [34, 606], [12, 640]]), '#fff'); g.globalAlpha = 1;
     screw(g, X(18), 600, 3.4, 0.4); screw(g, X(93), 666, 3.4, 1.2); screw(g, X(19), 655, 3.4, 2);
     // white rubber stretched over the two posts
@@ -347,11 +346,13 @@ function backglass(g, h) {
   const sky = g.createLinearGradient(0, 0, 0, h * 0.5); sky.addColorStop(0, 'rgba(58,16,70,.95)'); sky.addColorStop(0.45, 'rgba(110,30,96,.6)'); sky.addColorStop(1, 'rgba(40,40,110,0)'); g.fillStyle = sky; g.fillRect(0, 0, 400, h * 0.5);
   brush(g, -30, -10, 460, h * 0.3, ['#D9466A', '#F07A5A', '#8E2C78', '#4A1B66', '#7C2A8C', '#2B2C78'], 330, 2.4, rnd); bloom(g, 370, 20, 190, '#FF8A5E', 0.7); bloom(g, 20, 60, 170, '#7446D8', 0.55);
   [[52, 0.36, 24, -0.6, 1], [348, 0.4, 26, 0.7, 3], [96, 0.47, 15, 0.4, 4], [316, 0.52, 14, -0.9, 0], [24, 0.5, 13, 1.1, 0], [380, 0.27, 18, -0.4, 4], [128, 0.4, 9, 1.4, 3], [274, 0.42, 9, 0.2, 1]].forEach((q) => shard(g, q[0], h * q[1], q[2], q[2] * 0.27, q[3], q[4]));
-  // Eternalia: the river runs out of the light, the twelve matching castles line its far banks, the gemstone towers stand close
-  const hz = cy + 62 * k; river(g, [[cy + 34 * k, 199, 201], [hz, 188, 204], [hz + 22 * k, 184, 226], [hz + 55 * k, 150, 236], [hz + 110 * k, 120, 280], [b, 90, 310]], rnd);
-  for (let i = 5; i >= 0; i--) { const z = (11 + i * 2.6) * k, dx = 20 + i * 17 + i * i * 0.9, y = hz + (4 + i * 6) * k; castle(g, 200 - dx, y, z, 1); castle(g, 200 + dx, y, z, -1); }
-  mist(g, 60, hz + 22 * k, 280, 50 * k, '#8FF0E4', 12, rnd);
-  [[96, 34, 176, 4], [304, 34, 180, 1], [66, 42, 238, 0], [336, 42, 246, 3], [22, 54, 300, 1], [380, 54, 310, 4], [52, 30, 138, 3], [352, 30, 142, 0]].forEach((q) => tower(g, q[0], b, q[1], q[2] * k, q[3], q[0] < 200 ? 1 : -1));
+  // Eternalia in its valley. Three banks of hills step down to the river, each paler and smaller toward the light.
+  const hz = cy + 58 * k, Z = (v) => hz + v * k, both = (fn) => { fn((v) => v, 1); fn((v) => 400 - v, -1); }, land = (p) => (X) => p.map((q) => [X(q[0]), q[1]]);
+  river(g, 150, 250, Z(1), b, 200, rnd);
+  both((X, d) => { [[150, 7, 30], [140, 9, 42], [128, 8, 34], [115, 11, 54], [101, 9, 40]].forEach((q, i) => tower(g, X(q[0]), Z(14), q[1] * k, q[2] * k, i, d, 0.72)); hill(g, land([[0, Z(-12)], [60, Z(-6)], [110, Z(0)], [150, Z(3)], [182, Z(3)], [198, Z(3)], [187, Z(13)], [172, Z(34)], [160, Z(70)], [0, Z(70)]])(X), '#9BE6E0', '#4FAFB8', rnd); });
+  both((X, d) => { castle(g, X(118), Z(74), 26 * k, 112 * k, d > 0 ? 2 : 0, d, 0.38); castle(g, X(84), Z(74), 28 * k, 140 * k, d > 0 ? 1 : 2, d, 0.3); hill(g, land([[0, Z(26)], [70, Z(34)], [120, Z(44)], [150, Z(50)], [164, Z(60)], [156, Z(90)], [140, b], [0, b]])(X), '#4FA9B2', '#1C5575', rnd); });
+  mist(g, 30, Z(40), 340, 30 * k, '#8FF0E4', 9, rnd);
+  both((X, d) => castle(g, X(34), b + 6, 56 * k, 306 * k, d > 0 ? 0 : 1, d, 0));
   energy(g, [178, cy - 14], [-12, cy - 120 * k], 46, '#FF4FA8', 2.3, rnd); energy(g, [222, cy - 16], [412, cy - 132 * k], -50, '#FF4FA8', 2.3, rnd);
   mist(g, 0, b - 80 * k, 400, 60 * k, '#3FA7B4', 20, rnd);
   sparks(g, 0, 0, 400, h, 170, rnd);
