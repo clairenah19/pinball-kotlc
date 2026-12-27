@@ -162,7 +162,7 @@ const flippers = ['left', 'right'].map((side, i) => {
    4. Audio: Web Audio, everything generated. Starts after the first tap.
    =================================================================== */
 const SFX = (function () {
-  let ac = null, master = null, noiseBuf = null, muted = store.get('muted', '0') === '1', drone = null, pad = null;
+  let ac = null, master = null, noiseBuf = null, muted = store.get('muted', '0') === '1';
   const PENTA = [1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2, 9 / 4, 5 / 2];
 
   function init() {
@@ -174,7 +174,6 @@ const SFX = (function () {
     master.connect(comp); comp.connect(ac.destination);
     noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
     const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    startPad();
   }
   function setMuted(m) { muted = m; store.set('muted', m ? '1' : '0'); if (master) master.gain.setTargetAtTime(m ? 0 : 0.8, ac.currentTime, 0.03); }
   function now() { return ac.currentTime; }
@@ -209,27 +208,8 @@ const SFX = (function () {
     const f = 523.25 * PENTA[n % PENTA.length] * (n >= PENTA.length ? 2 : 1);
     tone(f, { vol: vol || 0.16, d: 0.9, when }); tone(f * 2.01, { vol: (vol || 0.16) * 0.4, d: 0.6, when, detune: 6 }); tone(f * 3.98, { vol: (vol || 0.16) * 0.15, d: 0.35, when });
   };
-  function startPad() {                                            // very quiet shimmering pad under everything
-    const g = ac.createGain(); g.gain.value = 0.0001; g.connect(master);
-    const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = 0.12; lg.gain.value = 0.012; lfo.connect(lg); lg.connect(g.gain);
-    [110, 164.81, 220.5].forEach((f, i) => { const o = ac.createOscillator(); o.type = 'sine'; o.frequency.value = f; o.detune.value = i * 4; o.connect(g); o.start(); });
-    g.gain.setTargetAtTime(0.02, now(), 2); lfo.start(); pad = g;
-  }
-  function droneOn() {                                             // deep Neverseen tone
-    if (!ac || drone) return;
-    const g = ac.createGain(); g.gain.value = 0.0001; const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 220;
-    const os = [55, 58.3, 82.4].map((f) => { const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(lp); o.start(); return o; });
-    const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = 3.2; lg.gain.value = 0.03; lfo.connect(lg); lg.connect(g.gain); lfo.start();
-    lp.connect(g); g.connect(master); g.gain.setTargetAtTime(0.1, now(), 0.4);
-    drone = { g, os, lfo };
-  }
-  function droneOff() {
-    if (!ac || !drone) return; const d = drone; drone = null;
-    d.g.gain.setTargetAtTime(0.0001, now(), 0.3);
-    setTimeout(() => { d.os.forEach((o) => { try { o.stop(); } catch (e) {} }); try { d.lfo.stop(); } catch (e) {} }, 1500);
-  }
   return {
-    init, setMuted, get muted() { return muted; }, droneOn, droneOff,
+    init, setMuted, get muted() { return muted; },
     crystal(n) { chime(n, 0.18); },
     bumper() { chime(Math.floor(Math.random() * 6), 0.12); tone(180, { type: 'sine', vol: 0.22, d: 0.18, glide: 0.5 }); },
     orb() { chime(4 + Math.floor(Math.random() * 3), 0.14); tone(300, { vol: 0.08, d: 0.3, glide: 1.5 }); },
@@ -254,7 +234,7 @@ const SFX = (function () {
     multiball() { for (let i = 0; i < 10; i++) chime(i % 8, 0.12, i * 0.06); tone(130, { type: 'sawtooth', vol: 0.06, a: 0.2, d: 1.2, glide: 2 }); },
     scoop() { tone(200, { vol: 0.2, d: 0.2, glide: 2.5 }); chime(3, 0.1, 0.1); },
     eject() { noise({ type: 'bandpass', f0: 500, f1: 2800, q: 1, d: 0.2, vol: 0.18 }); },
-    dark() { tone(55, { type: 'sawtooth', vol: 0.12, a: 0.2, d: 1.5, glide: 0.8 }); noise({ type: 'lowpass', f0: 400, f1: 80, d: 1.2, vol: 0.2 }); },
+    dark() { tone(392, { vol: 0.12, d: 0.7, glide: 0.5 }); tone(311, { vol: 0.1, d: 0.9, glide: 0.5, when: 0.12 }); noise({ type: 'bandpass', f0: 1600, f1: 500, d: 0.8, vol: 0.14 }); },
     win() { [0, 2, 4, 5, 7].forEach((n, i) => chime(n, 0.16, i * 0.09)); },
     fail() { tone(220, { type: 'sawtooth', vol: 0.08, d: 0.8, glide: 0.4 }); tone(165, { type: 'sawtooth', vol: 0.08, d: 0.8, glide: 0.4 }); },
     drain() { tone(80, { vol: 0.3, d: 0.6, glide: 0.4 }); noise({ type: 'lowpass', f0: 600, f1: 100, d: 0.5, vol: 0.2 }); },
@@ -319,7 +299,6 @@ function newGame() {
   MODE_KEYS.forEach((k) => (G.modes[k] = false));
   crystals.forEach((c) => (c.lit = false)); orbs.forEach((o) => (o.lit = false));
   particles.length = 0; popups.length = 0; callQueue.length = 0; call = null;
-  SFX.droneOff();
   showScreen(null);
   serve(true);
   callout('BALL 1', 'Hold both sides to play', PAL.teal, 2);
@@ -347,7 +326,7 @@ function ballDrained(b) {
 }
 
 function gameOver() {
-  G.phase = 'over'; SFX.droneOff();
+  G.phase = 'over';
   if (G.score > G.best) { G.best = G.score; G.newBest = true; store.set('best', G.best); }
   $('overScore').textContent = fmt(G.score); $('overBest').textContent = fmt(G.best); $('newBest').hidden = !G.newBest;
   $('overModes').innerHTML = MODE_KEYS.map((k) => '<span class="' + (G.modes[k] ? 'done' : '') + '">' + MODE_NAMES[k] + '</span>').join('');
@@ -458,7 +437,7 @@ function startNeverseen() {
   if (G.nev || G.multiball || G.wizardT > 0) return;
   const shots = ['rampL', 'rampR', 'swan', 'tower'].sort(() => Math.random() - 0.5);
   G.nev = { t: MD.neverseenTime, hits: 0, lit: shots.slice(0, 2), pot: SC.neverseenPot };
-  G.bumperHits = 0; SFX.dark(); SFX.droneOn(); shake(0.7); flash(0.3);
+  G.bumperHits = 0; SFX.dark(); shake(0.7); flash(0.3);
   callout('NEVERSEEN!', 'Hit the flashing shots', PAL.violet, 5);
 }
 function nevCollect(id) {
@@ -470,7 +449,7 @@ function nevCollect(id) {
   callout('GOT ' + fmt(pts), (MD.neverseenHits - n.hits) + ' to go', PAL.violet, 2);
 }
 function endNeverseen(won) {
-  G.nev = null; SFX.droneOff();
+  G.nev = null;
   if (won) { G.modes.neverseen = true; addScore(SC.neverseenWin, 200, 400, true, PAL.gold); callout('THEY FLEE!', '+' + fmt(SC.neverseenWin), PAL.gold, 4); SFX.leap(); flash(0.8); updateHudFull(); }
   else { callout('THEY ESCAPED!', 'with your points', PAL.violet, 3); SFX.fail(); }
 }
@@ -1030,7 +1009,7 @@ $('btnHowPause').addEventListener('click', () => openHow('screenPause'));
 $('btnHowClose').addEventListener('click', () => showScreen(howFrom));
 $('btnPause').addEventListener('click', () => { SFX.init(); if (G.phase === 'play') pauseGame(); else if (G.phase === 'paused') resumeGame(); });
 $('btnResume').addEventListener('click', resumeGame);
-$('btnQuit').addEventListener('click', () => { G.phase = 'title'; G.balls = []; SFX.droneOff(); showScreen('screenTitle'); });
+$('btnQuit').addEventListener('click', () => { G.phase = 'title'; G.balls = []; showScreen('screenTitle'); });
 $('btnMute').addEventListener('click', () => { SFX.init(); SFX.setMuted(!SFX.muted); syncToggles(); });
 $('btnMotion').addEventListener('click', () => { R.reduced = !R.reduced; store.set('reduced', R.reduced ? '1' : '0'); syncToggles(); });
 function syncToggles() {
